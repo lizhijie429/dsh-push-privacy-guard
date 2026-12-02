@@ -1,9 +1,37 @@
+# Local runtime state: absolute paths, whitelist hashes/masks and logs.
 state/
+.dsh/
+
+# Dependencies, build output and caches.
+node_modules/
+dist/
+build/
+coverage/
+.next/
+.cache/
+
+# Test scratch directories.
 .test-tmp-*/
 .integration-*/
 .debug-*/
 test/.test-tmp-*/
 test/.integration-*/
 test/.debug-*/
-node_modules/
+
+# npm pack / release artifacts.
+*.tgz
+
+# Local secrets and registry credentials.
+.env
+.env.*
+.npmrc
+
+# Logs.
 *.log
+
+# OS and editor metadata.
+.DS_Store
+Thumbs.db
+desktop.ini
+.idea/
+.vscode/

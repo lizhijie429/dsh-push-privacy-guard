@@ -2,7 +2,7 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![DSH](https://img.shields.io/badge/DSH-%E2%89%A50.2.2--rc.1-6f42c1)](https://github.com/deepseek-ai/deepseek-harness)
-[![Plugin Market](https://img.shields.io/badge/DSH%20Plugin%20Market-index-brightgreen)](market/index.json)
+[![Plugin Market](https://img.shields.io/badge/DSH%20Plugin%20Market-index-brightgreen)](https://github.com/lizhijie429/dsh-push-privacy-guard/blob/main/market/index.json)
 
 [简体中文](README.md) | English
 
@@ -68,6 +68,14 @@ Built-in rules (V1):
 Placeholders (`${…}`, `{{…}}`, `<…>`, `your_*`, `changeme`, `process.env.*`, example domains, …) are not reported. `ignorePaths` ignores lock files, `*.min.js`, `*.map`, `node_modules`, `dist`, `build` etc. by default.
 
 ## Installation
+
+### npm
+
+```powershell
+dsh plugin --profile desktop add dsh-push-privacy-guard@0.4.1
+```
+
+`dsh plugin add` only adds the package to the profile's dependencies; enable the `Push Privacy Guard` bundle on the **Plugins** page afterwards, and restart DSH if the change does not apply.
 
 ### Plugin market (recommended)
 
@@ -238,6 +246,7 @@ The graphical settings page and API first pass the host's `connection.admit()` a
 - **Messages reused by `git commit -C/-c/--fixup`** are not re-scanned at commit time (the push scan usually covers them; with `interceptPush:false` this is residual risk).
 - **The rule set is not omniscient**: high-entropy strings, custom internal formats and binary content may be missed; rules are configurable, and any regex approach can produce false positives and false negatives.
 - **The whitelist files are the trust boundary**: any principal that can write the global/project whitelist or call the approval service directly (a full-access model, another plugin, a configuration that points state at the workspace) can pre-seed entries and “self-authorise”. Keep state in the user directory and restrict write permissions. Project allow entries authored by the repository are trusted by default; set `trustProjectWhitelist:false` to ignore them.
+- **State file location**: `whitelistFile`, `repoStateFile` and `logFile` default to the plugin package directory. With an npm install that directory lives inside the profile's `node_modules`, so reinstalling or upgrading the package can wipe these files (whitelist, first-push records and logs). For long-term use, point all three at a stable user directory such as `~/.dsh/plugin-state/dsh-push-privacy-guard/`.
 - **Session decisions are in-memory only**: they are lost when DSH restarts or the plugin reloads; when the host exposes no stable session id, session operations fail closed instead of sharing a bucket.
 - **Concurrent multi-process writes** are only serialised inside one process; running several DSH processes at once can overwrite each other's whitelist changes.
 - **The plugin does not clean repositories**: it only blocks/allows; it never deletes already-committed sensitive data or rewrites history.

@@ -1,0 +1,27 @@
+# Defense in depth. package.json "files" is the authoritative allowlist for
+# `npm pack` / `npm publish`; these rules keep local state, tests, CI and
+# development scratch files out even if that allowlist is ever removed.
+*
+!package.json
+!index.mjs
+!client.js
+!cordis.patch.yml
+!icon.svg
+!lib/**
+!vendor/**
+!locale/**
+!README.md
+!README.en.md
+!LICENSE
+
+# Local runtime state (absolute paths, whitelist entries, logs).
+state/
+.dsh/
+test/
+.github/
+market/
+*.tgz
+*.log
+.env
+.env.*
+.npmrc

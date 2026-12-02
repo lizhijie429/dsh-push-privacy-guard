@@ -2,7 +2,7 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![DSH](https://img.shields.io/badge/DSH-%E2%89%A50.2.2--rc.1-6f42c1)](https://github.com/deepseek-ai/deepseek-harness)
-[![Plugin Market](https://img.shields.io/badge/DSH%20Plugin%20Market-index-brightgreen)](market/index.json)
+[![Plugin Market](https://img.shields.io/badge/DSH%20Plugin%20Market-index-brightgreen)](https://github.com/lizhijie429/dsh-push-privacy-guard/blob/main/market/index.json)
 
 简体中文 | [English](README.en.md)
 
@@ -68,6 +68,14 @@ DSH（DeepSeek Harness）Host 插件：在 Agent 执行 `git commit`、`git push
 占位符（`${…}`、`{{…}}`、`<…>`、`your_*`、`changeme`、`process.env.*`、示例域名等）不报告；`ignorePaths` 默认忽略 lock 文件、`*.min.js`、`*.map`、`node_modules`、`dist`、`build` 等。
 
 ## 安装方式
+
+### npm
+
+```powershell
+dsh plugin --profile desktop add dsh-push-privacy-guard@0.4.1
+```
+
+`dsh plugin add` 只把包加入 profile 依赖；随后在 **插件** 页面启用 `Push Privacy Guard` bundle，必要时重启 DSH 使 Host 代码和客户端 bundle 生效。
 
 ### 插件市场（推荐）
 
@@ -238,6 +246,7 @@ Get-Content state\push-privacy-guard.log -Tail 20
 - **`git commit -C/-c/--fixup` 复用的旧提交信息**在 commit 阶段不重扫（push 通常兜底；`interceptPush:false` 时属残余风险）。
 - **规则库不是万能**：高熵字符串、自定义内部格式、二进制内容可能漏报；规则可配置，但任何正则方案都存在误报/漏报。
 - **白名单文件是信任边界**：能写全局/项目白名单文件或直接调用审批服务的主体（Full access 模型、其他插件、把 state 指到 workspace 的配置）可以预置条目实现“自我授权”；请把 state 放在用户目录并限制写权限。项目白名单默认信任仓库自带的 `allowed:true` 条目，可用 `trustProjectWhitelist:false` 忽略。
+- **状态文件位置**：`whitelistFile`、`repoStateFile`、`logFile` 默认相对插件包目录；通过 npm 安装时该目录位于 profile 的 `node_modules` 内，重新安装或升级包可能清空这些文件（白名单、首推记录和日志会丢失）。长期使用时请把三者配置到稳定的用户目录，例如 `~/.dsh/plugin-state/dsh-push-privacy-guard/`。
 - **会话级放行仅内存**：DSH 重启/插件重载后失效；宿主无法提供稳定 session id 时会话操作失败关闭，不会退回共享桶。
 - **多进程并发写白名单**：全局/项目白名单只在单进程内串行；同时运行多个 DSH 进程可能相互覆盖。
 - **不清理仓库**：插件只负责阻止/放行，不会删除已提交的敏感信息或改写历史。
