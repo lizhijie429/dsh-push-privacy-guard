@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { normalizeConfig } from '../lib/config.mjs'
-import { createGuard } from '../lib/guard.mjs'
+import { createFallbackGuard, createGuard } from '../lib/guard.mjs'
 import { identityOf } from '../lib/rules.mjs'
 import { compileRules } from '../lib/rules.mjs'
 import { addApproved, loadWhitelist } from '../lib/whitelist.mjs'
@@ -631,4 +631,25 @@ test('session approvals fail closed when the host exposes no session id', async 
   assert.equal((await guard.handler(noSession, async () => ({ kind: 'allow' }))).kind, 'allow')
   assert.equal((await guard.handler(noSession, async () => ({ kind: 'allow' }))).kind, 'allow')
   assert.equal(requests.length, 2)
+})
+
+test('fallback guard denies recognised operations when initialization fails', async () => {
+  const logs = []
+  const guard = createFallbackGuard({ ctx: { get: () => undefined }, log: line => logs.push(line) })
+  let nextCalls = 0
+  const denied = await guard({ name: 'pwsh', arguments: { command: 'git commit -m x' } }, () => {
+    nextCalls += 1
+    return 'next'
+  })
+  assert.equal(denied.kind, 'deny')
+  assert.match(denied.reason, /failed to initialize/)
+  assert.equal(nextCalls, 0)
+
+  const passed = await guard({ name: 'read', arguments: { file_path: 'x' } }, () => {
+    nextCalls += 1
+    return 'next'
+  })
+  assert.equal(passed, 'next')
+  assert.equal(nextCalls, 1)
+  assert.ok(logs.some(line => line.includes('reason=init-failed')))
 })

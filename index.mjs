@@ -24,7 +24,7 @@ import { fileURLToPath } from 'node:url'
 import { executePrivacyCommand } from './lib/commands.mjs'
 import { normalizeConfig } from './lib/config.mjs'
 import { createGitRunner } from './lib/git.mjs'
-import { createGuard, resolveSessionCwd } from './lib/guard.mjs'
+import { createFallbackGuard, createGuard, resolveSessionCwd } from './lib/guard.mjs'
 import { createLog } from './lib/log.mjs'
 import { compileRules } from './lib/rules.mjs'
 import { sessionIdOf } from './lib/scopes.mjs'
@@ -50,6 +50,8 @@ const PLUGIN_DIR = fileURLToPath(new URL('.', import.meta.url))
  */
 export function apply(ctx, rawConfig) {
   let log = () => {}
+  let guardReady = false
+  let fallbackReady = false
   try {
     const config = normalizeConfig(rawConfig, PLUGIN_DIR)
     log = createLog(config.logFile)
@@ -101,6 +103,7 @@ export function apply(ctx, rawConfig) {
 
     const registerGuard = () => {
       const off = ctx.on('tools/pre-execute', guard.handler, { prepend: true })
+      guardReady = true
       log('pre-execute.registered')
       return () => {
         try {
@@ -142,13 +145,56 @@ export function apply(ctx, rawConfig) {
     log(`plugin.mounted pid=${process.pid} rules=${rules.length}`)
   } catch (error) {
     log(`plugin.error ${safeMessage(error)}`)
+    // If the core guard never registered, keep the privacy promise instead of
+    // silently disabling it: deny recognised commit/push/sync calls. Optional
+    // features failing after the guard is live do not trigger this fallback.
+    if (guardReady !== true && ctx && typeof ctx.on === 'function' && configDisabled(rawConfig) !== true) {
+      try {
+        const fallback = createFallbackGuard({ ctx, log })
+        const registerFallback = () => {
+          const off = ctx.on('tools/pre-execute', fallback, { prepend: true })
+          fallbackReady = true
+          log('pre-execute.fallback.registered')
+          return () => {
+            try {
+              off?.()
+            } catch {
+              /* disposal is best effort */
+            }
+          }
+        }
+        if (typeof ctx.effect === 'function') {
+          ctx.effect(registerFallback, 'push-privacy-guard: fallback guard')
+        } else {
+          const off = registerFallback()
+          if (typeof ctx.on === 'function') ctx.on('dispose', off)
+        }
+      } catch (fallbackError) {
+        log(`fallback.register-failed ${safeMessage(fallbackError)}`)
+      }
+    }
     try {
+      const state = guardReady ? 'core guard active; optional feature failed' : fallbackReady ? 'fallback guard active' : 'disabled'
       // Surface a mount failure instead of silently disabling the guard.
-      ctx.logger?.warn?.(`push-privacy-guard disabled after mount error: ${safeMessage(error)}`)
+      ctx.logger?.warn?.(`push-privacy-guard failed to initialize (${state}): ${safeMessage(error)}`)
     } catch {
       /* host logger is optional */
     }
   }
+}
+
+/** Whether the raw loader config explicitly disables the plugin. */
+function configDisabled(raw) {
+  try {
+    const enabled = raw?.enabled
+    if (enabled === false) return true
+    if (enabled !== null && typeof enabled === 'object' && typeof enabled.get === 'function') {
+      return enabled.get() === false
+    }
+  } catch {
+    /* invalid volatile value: fail closed */
+  }
+  return false
 }
 
 /** Register `/privacy-guard` when the profile composes the command runtime. */

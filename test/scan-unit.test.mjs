@@ -451,6 +451,33 @@ test('scanPush scans tag object messages listed in the plan', async () => {
   assert.ok(result.findings.some(finding => finding.file === '<tag message: v1>' && finding.ruleId === 'openai-key'))
 })
 
+test('scanPush skips the commit diff for tag-only pushes', async () => {
+  const secret = 'sk-' + 'L1m2N3o4P5q6R7s8T9u0V1w2'.slice(0, 24)
+  const run = fakeGit([
+    { match: args => args[0] === 'log' && args.includes('-p'), result: ok('') },
+    { match: args => args[0] === 'for-each-ref', result: ok(`release note ${secret}\n`) },
+  ])
+  const result = await scanPush(run, {
+    plan: {
+      empty: false,
+      mode: 'push',
+      broad: false,
+      headRef: null,
+      headSha: null,
+      base: EMPTY_TREE,
+      commits: [],
+      commitCount: 0,
+      notes: [],
+      tagRefs: ['v1'],
+    },
+    rules,
+    config,
+  })
+  assert.equal(result.error, undefined)
+  assert.ok(result.findings.some(finding => finding.file === '<tag message: v1>' && finding.ruleId === 'openai-key'))
+  assert.ok(!run.calls.some(args => args[0] === 'log' && args.includes('-p')), 'tag-only push must not build a commit range')
+})
+
 test('planPush lists local tags for --tags pushes', async () => {
   const run = fakeGit([
     { match: contains('remote'), result: ok('origin\n') },

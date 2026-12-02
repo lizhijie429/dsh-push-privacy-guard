@@ -20,7 +20,7 @@ DSH（DeepSeek Harness）Host 插件：在 Agent 执行 `git commit`、`git push
 - **首次全仓扫描**：仓库第一次通过 DSH 推送时询问是否先扫描整个 `HEAD` 的已跟踪文件（`.gitignore` 天然排除）。
 - **三级白名单**：全局 `state/whitelist.json`、仓库内项目白名单 `.dsh/privacy-guard-whitelist.json`（项目级优先，可用 `allowed:false` 撤销）、仅当前会话的内存白名单。白名单只存掩码与 identity 哈希，不存明文。
 - **四种管理通道**：DSH 审批面板、`/privacy-guard` 斜杠命令、对话内 `privacy_guard` 工具、Web/桌面客户端图形化设置页。
-- **失败关闭**：识别为 commit/push 后，扫描失败、超时、git 查询失败或无法获得授权都会阻止命令；无法定位仓库默认拒绝。
+- **失败关闭**：识别为 commit/push 后，扫描失败、超时、git 查询失败或无法获得授权都会阻止命令；无法定位仓库默认拒绝；插件初始化失败时也会注册最小兜底拒绝 commit/push（显式 `enabled:false` 除外）。
 - **原生 DSH 配置**：导出 Cordis `Config`（Schemastery），开关/模式/上限/路径为 `.volatile()`，在设置页修改后热生效；零运行时依赖（仅 `node:*`，Schemastery 按 MIT 内嵌在 `vendor/`）。
 
 工作原理：
@@ -128,7 +128,23 @@ npm test
 Get-Content state\push-privacy-guard.log -Tail 20
 ```
 
-CI 在 `ubuntu-latest` / `windows-latest`（Node 22）上执行 `npm test`，包含真实 git 集成用例。
+CI 在 `ubuntu-latest` / `windows-latest`（Node 22 / 24）上执行 `npm test`，包含真实 git 集成用例。
+
+## DSH 兼容性
+
+| DSH 版本 | 状态 | 说明 |
+| --- | --- | --- |
+| `0.2.2-rc.1` ~ `0.2.2-rc.5` | 已验证 | 当前 stable；在真实桌面 profile 中加载，完整测试通过 |
+| `0.2.3-alpha.3` | 静态兼容检查 | 按 DSH 0.2.3 upgrade guide 检查；未在真实 alpha 进程中运行 |
+
+兼容点：
+
+- **Node**：DSH 0.2.3+ 要求 `^24.22.3 || >=26.13.1`；插件代码本身只要求 Node `>=20.11`，运行在 DSH 自带运行时中。
+- **Tool registry**：使用 `ctx.tools.register(tool)`；未使用 0.2.3 移除的 `register(tool, { when })`。
+- **Bundle row**：`cordis.patch.yml` 行使用包自身名称，不依赖 0.2.3-alpha.2 改动的 profile 同名包覆盖行为。
+- **Client**：React 19 兼容（仅使用 `React.createElement`）；`useTheme`、响应式和文档标准 props 由宿主注入，插件组件不自行构造。
+- **WebServer**：设置页和 API 路由显式声明 `auth: 'required'`，并继续使用 `connection.admit()`。
+- **Schemastery**：vendor `3.18.5` 与 0.2.2 stable host `3.19.0` 工作；0.2.3 alpha 使用 `3.20.0-alpha.2`，`volatile` API 静态对比一致。
 
 ## 拦截与审批场景
 

@@ -268,6 +268,7 @@ test('routes register only on a loopback web server', async () => {
   const { registerSettingsWeb } = await import('../lib/settings-api.mjs')
   registerSettingsWeb(makeCtx('127.0.0.1'), { config, rules: [], log: () => {} })
   assert.deepEqual(routes.map(route => route.path).sort(), ['/privacy-guard/api', '/privacy-guard/settings'])
+  assert.ok(routes.every(route => route.auth === 'required'), 'settings routes must require Host authentication')
   routes.length = 0
   registerSettingsWeb(makeCtx('0.0.0.0'), { config, rules: [], log: () => {} })
   assert.equal(routes.length, 0)

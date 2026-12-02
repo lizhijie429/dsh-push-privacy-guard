@@ -20,7 +20,7 @@ Core capabilities:
 - **First-push full scan**: asks once whether to scan all tracked files in `HEAD`; content ignored by `.gitignore` is naturally excluded.
 - **Three whitelist scopes**: global `state/whitelist.json`, repository project whitelist `.dsh/privacy-guard-whitelist.json` (project overrides global; `allowed:false` revokes), and in-memory session-only approvals. The whitelist stores masked values and identity hashes only, never plaintext.
 - **Four management surfaces**: DSH approval panel, `/privacy-guard` slash command, conversation-facing `privacy_guard` tool, and the graphical Settings page in the Web/desktop client.
-- **Fail closed**: once a commit/push is recognised, scan errors, timeouts, failed git queries and unavailable approval all block the command; an unlocatable repository is denied by default.
+- **Fail closed**: once a commit/push is recognised, scan errors, timeouts, failed git queries and unavailable approval all block the command; an unlocatable repository is denied by default, and a failed initialization installs a minimal fallback that denies commit/push (unless `enabled:false` is explicit).
 - **Native DSH configuration**: exports a Cordis `Config` (Schemastery); switches, modes, limits and paths are `.volatile()` and apply live from the settings page. Zero runtime dependencies (Node `node:*` built-ins only; Schemastery is vendored under the MIT license).
 
 How it works:
@@ -128,7 +128,23 @@ npm test
 Get-Content state\push-privacy-guard.log -Tail 20
 ```
 
-CI runs `npm test` on `ubuntu-latest` / `windows-latest` (Node 22), including real-git integration cases.
+CI runs `npm test` on `ubuntu-latest` / `windows-latest` (Node 22 / 24), including real-git integration cases.
+
+## DSH compatibility
+
+| DSH version | Status | Notes |
+| --- | --- | --- |
+| `0.2.2-rc.1` – `0.2.2-rc.5` | Verified | Current stable; loaded in a real desktop profile, full test suite passes |
+| `0.2.3-alpha.3` | Static compatibility review | Checked against the DSH 0.2.3 upgrade guides; not run inside a real alpha process |
+
+Compatibility notes:
+
+- **Node**: DSH 0.2.3+ requires `^24.22.3 || >=26.13.1`; the plugin code itself requires Node `>=20.11` and runs inside DSH's bundled runtime.
+- **Tool registry**: uses `ctx.tools.register(tool)`; does not use the removed `register(tool, { when })` API.
+- **Bundle row**: the `cordis.patch.yml` row uses the package's own name and does not depend on the 0.2.3-alpha.2 profile package-override change.
+- **Client**: React 19 compatible (only `React.createElement`); `useTheme`, responsive and document standard props are injected by the host, and the plugin never constructs them.
+- **WebServer**: settings page and API routes declare `auth: 'required'` explicitly and still use `connection.admit()`.
+- **Schemastery**: vendored `3.18.5` works with the 0.2.2 stable host `3.19.0`; 0.2.3 alpha uses `3.20.0-alpha.2`, whose `volatile` API matches on static comparison.
 
 ## Blocking & approval scenarios
 
