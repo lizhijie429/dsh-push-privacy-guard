@@ -72,13 +72,13 @@ DSH（DeepSeek Harness）Host 插件：在 Agent 执行 `git commit`、`git push
 
 ### npm（已发布）
 
-[dsh-push-privacy-guard](https://www.npmjs.com/package/dsh-push-privacy-guard) 已发布到 npm，当前版本 `0.4.1`：
+[dsh-push-privacy-guard](https://www.npmjs.com/package/dsh-push-privacy-guard) 已发布到 npm，当前版本 `0.4.2`：
 
 ```powershell
 dsh plugin --profile desktop add dsh-push-privacy-guard
 ```
 
-需要锁定版本时改用 `dsh-push-privacy-guard@0.4.1`。`dsh plugin add` 只把包加入 profile 依赖；随后在 **插件** 页面启用 `Push Privacy Guard` bundle，必要时重启 DSH 使 Host 代码和客户端 bundle 生效。
+需要锁定版本时改用 `dsh-push-privacy-guard@0.4.2`。`dsh plugin add` 只把包加入 profile 依赖；随后在 **插件** 页面启用 `Push Privacy Guard` bundle，必要时重启 DSH 使 Host 代码和客户端 bundle 生效。
 
 ### 插件市场（推荐）
 
@@ -88,7 +88,7 @@ DSH **插件 → 实验性插件 → 更多 → 启用「自定义插件市场�
 https://raw.githubusercontent.com/lizhijie429/dsh-push-privacy-guard/main/market/index.json
 ```
 
-搜索 “Push Privacy Guard” 安装。索引使用 DSH 市场格式 1，并已通过 `@deepseek-ai/dsh-plugin-market-index` 校验。当前版本 `0.4.1` 使用 npm 源（安装时从 npm 获取），`0.2.1` 保留 git 源供历史版本使用。
+搜索 “Push Privacy Guard” 安装。索引使用 DSH 市场格式 1，并已通过 `@deepseek-ai/dsh-plugin-market-index` 校验。当前版本 `0.4.2` 使用 npm 源（安装时从 npm 获取），`0.2.1` 保留 git 源供历史版本使用。
 
 ### Git 源
 
