@@ -5,8 +5,8 @@
     "zh": "DSH 提交推送隐私检查"
   },
   "description": {
-    "en": "Community plugin index for dsh-push-privacy-guard. The current 0.4.2 release is published on npm.",
-    "zh": "dsh-push-privacy-guard 的社区插件索引；当前 0.4.2 版本已发布到 npm。"
+    "en": "Community plugin index for dsh-push-privacy-guard. The current 0.4.3 release is published on npm.",
+    "zh": "dsh-push-privacy-guard 的社区插件索引；当前 0.4.3 版本已发布到 npm。"
   },
   "metadata": {},
   "plugins": [
@@ -37,6 +37,16 @@
         ]
       },
       "versions": [
+        {
+          "version": "0.4.3",
+          "publishTimestamp": 1796225605,
+          "source": {
+            "type": "npm"
+          },
+          "engines": {
+            "dsh": ">=0.2.2-rc.1 <0.3.0"
+          }
+        },
         {
           "version": "0.4.2",
           "publishTimestamp": 1796222423,
