@@ -72,7 +72,7 @@ Placeholders (`${…}`, `{{…}}`, `<…>`, `your_*`, `changeme`, `process.env.*
 
 ### npm (published)
 
-[dsh-push-privacy-guard](https://www.npmjs.com/package/dsh-push-privacy-guard) is published on npm; the current version is `0.4.2`:
+[dsh-push-privacy-guard](https://www.npmjs.com/package/dsh-push-privacy-guard) is published on npm; the current version is `0.4.3`:
 
 ```powershell
 # Desktop client
@@ -81,7 +81,7 @@ dsh plugin --profile desktop add dsh-push-privacy-guard
 dsh plugin --profile web add dsh-push-privacy-guard
 ```
 
-Use `dsh-push-privacy-guard@0.4.2` to pin the version. `dsh plugin add` only adds the package to the profile's dependencies; enable the `Push Privacy Guard` bundle on the **Plugins** page afterwards, and restart DSH if the change does not apply.
+Use `dsh-push-privacy-guard@0.4.3` to pin the version. `dsh plugin add` only adds the package to the profile's dependencies; enable the `Push Privacy Guard` bundle on the **Plugins** page afterwards, and restart DSH if the change does not apply.
 
 ### Plugin market (recommended)
 
@@ -91,7 +91,7 @@ In DSH **Plugins → Experimental plugins → More → enable Custom Plugin Mark
 https://raw.githubusercontent.com/lizhijie429/dsh-push-privacy-guard/main/market/index.json
 ```
 
-Search for “Push Privacy Guard” and install. The index uses DSH market format 1 and has been validated with `@deepseek-ai/dsh-plugin-market-index`. The current `0.4.2` entry uses the npm source; `0.2.1` remains a git source for the historical release.
+Search for “Push Privacy Guard” and install. The index uses DSH market format 1 and has been validated with `@deepseek-ai/dsh-plugin-market-index`. The current `0.4.3` entry uses the npm source; `0.2.1` remains a git source for the historical release.
 
 ### Git source
 
