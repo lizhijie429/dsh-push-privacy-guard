@@ -75,7 +75,10 @@ DSH（DeepSeek Harness）Host 插件：在 Agent 执行 `git commit`、`git push
 [dsh-push-privacy-guard](https://www.npmjs.com/package/dsh-push-privacy-guard) 已发布到 npm，当前版本 `0.4.2`：
 
 ```powershell
+# 桌面客户端
 dsh plugin --profile desktop add dsh-push-privacy-guard
+# Web 客户端
+dsh plugin --profile web add dsh-push-privacy-guard
 ```
 
 需要锁定版本时改用 `dsh-push-privacy-guard@0.4.2`。`dsh plugin add` 只把包加入 profile 依赖；随后在 **插件** 页面启用 `Push Privacy Guard` bundle，必要时重启 DSH 使 Host 代码和客户端 bundle 生效。
@@ -259,6 +262,18 @@ CI 在 `ubuntu-latest` / `windows-latest`（Node 22）上执行 `npm test`，包
 - **不清理仓库**：插件只负责阻止/放行，不会删除已提交的敏感信息或改写历史。
 - **图形化设置页**：仅在 Host `webServer` 绑定回环地址时注册；非回环绑定会跳过（避免 LAN 暴露）。页面与 API 需先通过宿主 `connection.admit()` 认证，未认证请求返回 401 且不会返回操作 token。桌面客户端依赖 `dsh-app://app` 转发；若客户端 bundle 未加载，重启 DSH 或使用命令/对话。
 - **i18n 与测试**：命令/工具回复目前为中文硬编码，未接入 DSH locale；CI 只覆盖 Node 单元/集成测试，未在真实 DSH 进程内自动化验证审批 UI；vendored Schemastery 为 3.18.5，宿主为 3.19.0。
+
+## 社区与市场
+
+本插件已收录或可安装于以下社区索引：
+
+- [DSH Plugin Hub](https://dsh-plugin.org/plugins/lizhijie429/dsh-push-privacy-guard)
+- [Open Plugin Market](https://dshopen.org/zh/plugins/dsh-push-privacy-guard/)
+- [dsh.so](https://www.dsh.so/artifact/dsh-push-privacy-guard/)
+- [awesome-dsh-plugin](https://awesome-dsh-plugin.com/p/lizhijie429/dsh-push-privacy-guard/)
+- [npm](https://www.npmjs.com/package/dsh-push-privacy-guard)
+
+> This project authorizes [DSH Plugin](https://dsh-plugin.org/) to list this repository and display its plugin information.
 
 ## License
 

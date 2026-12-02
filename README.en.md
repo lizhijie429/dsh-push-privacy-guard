@@ -75,7 +75,10 @@ Placeholders (`${…}`, `{{…}}`, `<…>`, `your_*`, `changeme`, `process.env.*
 [dsh-push-privacy-guard](https://www.npmjs.com/package/dsh-push-privacy-guard) is published on npm; the current version is `0.4.2`:
 
 ```powershell
+# Desktop client
 dsh plugin --profile desktop add dsh-push-privacy-guard
+# Web client
+dsh plugin --profile web add dsh-push-privacy-guard
 ```
 
 Use `dsh-push-privacy-guard@0.4.2` to pin the version. `dsh plugin add` only adds the package to the profile's dependencies; enable the `Push Privacy Guard` bundle on the **Plugins** page afterwards, and restart DSH if the change does not apply.
@@ -259,6 +262,18 @@ The graphical settings page and API first pass the host's `connection.admit()` a
 - **The plugin does not clean repositories**: it only blocks/allows; it never deletes already-committed sensitive data or rewrites history.
 - **Graphical settings page**: registered only when Host `webServer` binds loopback (non-loopback binds are skipped to avoid LAN exposure). The page and API first require host `connection.admit()` authentication; unauthenticated requests get 401 and never receive the operation token. The desktop client relies on `dsh-app://app` forwarding; if the client bundle is not loaded, restart DSH or use commands/conversation.
 - **i18n and tests**: command/tool replies are currently hard-coded Chinese and do not use the DSH locale; CI covers Node unit/integration tests but not automated approval-UI validation inside a real DSH process. Vendored Schemastery is 3.18.5 while the host is 3.19.0.
+
+## Community & marketplaces
+
+The plugin is listed on, or installable from, these community indexes:
+
+- [DSH Plugin Hub](https://dsh-plugin.org/plugins/lizhijie429/dsh-push-privacy-guard)
+- [Open Plugin Market](https://dshopen.org/zh/plugins/dsh-push-privacy-guard/)
+- [dsh.so](https://www.dsh.so/artifact/dsh-push-privacy-guard/)
+- [awesome-dsh-plugin](https://awesome-dsh-plugin.com/p/lizhijie429/dsh-push-privacy-guard/)
+- [npm](https://www.npmjs.com/package/dsh-push-privacy-guard)
+
+> This project authorizes [DSH Plugin](https://dsh-plugin.org/) to list this repository and display its plugin information.
 
 ## License
 
