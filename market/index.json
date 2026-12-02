@@ -5,8 +5,8 @@
     "zh": "DSH 提交推送隐私检查"
   },
   "description": {
-    "en": "Community plugin index for dsh-push-privacy-guard.",
-    "zh": "dsh-push-privacy-guard 的社区插件索引。"
+    "en": "Community plugin index for dsh-push-privacy-guard. The current 0.4.1 release is published on npm.",
+    "zh": "dsh-push-privacy-guard 的社区插件索引；当前 0.4.1 版本已发布到 npm。"
   },
   "metadata": {},
   "plugins": [
@@ -17,8 +17,8 @@
         "zh": "推送隐私检查"
       },
       "description": {
-        "en": "Checks git commit and push for local paths, user information, API keys and secrets before upload; blocks unapproved content, asks the user through the DSH approval UI, and keeps approved items in a manageable whitelist.",
-        "zh": "提交/推送前扫描本地路径、用户信息、API Key、私钥等敏感信息；未授权内容不会上传，命中时通过 DSH 审批面板请求一次性授权，授权项进入可管理的白名单。"
+        "en": "Checks git commit and push for local paths, user information, API keys and secrets before upload; blocks unapproved content, asks the user through the DSH approval UI, and keeps approved items in a manageable whitelist. Published on npm as dsh-push-privacy-guard.",
+        "zh": "提交/推送前扫描本地路径、用户信息、API Key、私钥等敏感信息；未授权内容不会上传，命中时通过 DSH 审批面板请求一次性授权，授权项进入可管理的白名单。已在 npm 发布为 dsh-push-privacy-guard。"
       },
       "icon": "https://raw.githubusercontent.com/lizhijie429/dsh-push-privacy-guard/main/icon.svg",
       "author": "lizhijie429",
@@ -39,7 +39,7 @@
       "versions": [
         {
           "version": "0.4.1",
-          "publishTimestamp": 1796210899,
+          "publishTimestamp": 1796221173,
           "source": {
             "type": "npm"
           },

@@ -1,5 +1,6 @@
 # dsh-push-privacy-guard
 
+[![npm](https://img.shields.io/npm/v/dsh-push-privacy-guard.svg)](https://www.npmjs.com/package/dsh-push-privacy-guard)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![DSH](https://img.shields.io/badge/DSH-%E2%89%A50.2.2--rc.1-6f42c1)](https://github.com/deepseek-ai/deepseek-harness)
 [![Plugin Market](https://img.shields.io/badge/DSH%20Plugin%20Market-index-brightgreen)](https://github.com/lizhijie429/dsh-push-privacy-guard/blob/main/market/index.json)
@@ -69,13 +70,15 @@ Placeholders (`${…}`, `{{…}}`, `<…>`, `your_*`, `changeme`, `process.env.*
 
 ## Installation
 
-### npm
+### npm (published)
+
+[dsh-push-privacy-guard](https://www.npmjs.com/package/dsh-push-privacy-guard) is published on npm; the current version is `0.4.1`:
 
 ```powershell
-dsh plugin --profile desktop add dsh-push-privacy-guard@0.4.1
+dsh plugin --profile desktop add dsh-push-privacy-guard
 ```
 
-`dsh plugin add` only adds the package to the profile's dependencies; enable the `Push Privacy Guard` bundle on the **Plugins** page afterwards, and restart DSH if the change does not apply.
+Use `dsh-push-privacy-guard@0.4.1` to pin the version. `dsh plugin add` only adds the package to the profile's dependencies; enable the `Push Privacy Guard` bundle on the **Plugins** page afterwards, and restart DSH if the change does not apply.
 
 ### Plugin market (recommended)
 
@@ -85,7 +88,7 @@ In DSH **Plugins → Experimental plugins → More → enable Custom Plugin Mark
 https://raw.githubusercontent.com/lizhijie429/dsh-push-privacy-guard/main/market/index.json
 ```
 
-Search for “Push Privacy Guard” and install. The index uses DSH market format 1 and has been validated with `@deepseek-ai/dsh-plugin-market-index`.
+Search for “Push Privacy Guard” and install. The index uses DSH market format 1 and has been validated with `@deepseek-ai/dsh-plugin-market-index`. The current `0.4.1` entry uses the npm source; `0.2.1` remains a git source for the historical release.
 
 ### Git source
 
@@ -112,13 +115,17 @@ The desktop client profile is `desktop`; its patch file is `%USERPROFILE%\.dsh\p
 
 ### Verify the installation
 
+The **Plugins** page should show `Push Privacy Guard`; after a restart, open **Settings → Privacy Guard**. `plugin.mounted` and `settings-web.registered` in the log mean the Host loaded.
+
+For a local-path install, run this in the plugin directory:
+
 ```powershell
 cd "$env:USERPROFILE\.dsh\plugins\dsh-push-privacy-guard"
 npm test
 Get-Content state\push-privacy-guard.log -Tail 20
 ```
 
-`plugin.mounted` and `settings-web.registered` in the log mean the Host loaded; the graphical page appears after a restart under **Settings → Privacy Guard**. CI runs `npm test` on `ubuntu-latest` / `windows-latest` (Node 22), including real-git integration cases.
+CI runs `npm test` on `ubuntu-latest` / `windows-latest` (Node 22), including real-git integration cases.
 
 ## Blocking & approval scenarios
 

@@ -1,5 +1,6 @@
 # dsh-push-privacy-guard
 
+[![npm](https://img.shields.io/npm/v/dsh-push-privacy-guard.svg)](https://www.npmjs.com/package/dsh-push-privacy-guard)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![DSH](https://img.shields.io/badge/DSH-%E2%89%A50.2.2--rc.1-6f42c1)](https://github.com/deepseek-ai/deepseek-harness)
 [![Plugin Market](https://img.shields.io/badge/DSH%20Plugin%20Market-index-brightgreen)](https://github.com/lizhijie429/dsh-push-privacy-guard/blob/main/market/index.json)
@@ -69,13 +70,15 @@ DSH（DeepSeek Harness）Host 插件：在 Agent 执行 `git commit`、`git push
 
 ## 安装方式
 
-### npm
+### npm（已发布）
+
+[dsh-push-privacy-guard](https://www.npmjs.com/package/dsh-push-privacy-guard) 已发布到 npm，当前版本 `0.4.1`：
 
 ```powershell
-dsh plugin --profile desktop add dsh-push-privacy-guard@0.4.1
+dsh plugin --profile desktop add dsh-push-privacy-guard
 ```
 
-`dsh plugin add` 只把包加入 profile 依赖；随后在 **插件** 页面启用 `Push Privacy Guard` bundle，必要时重启 DSH 使 Host 代码和客户端 bundle 生效。
+需要锁定版本时改用 `dsh-push-privacy-guard@0.4.1`。`dsh plugin add` 只把包加入 profile 依赖；随后在 **插件** 页面启用 `Push Privacy Guard` bundle，必要时重启 DSH 使 Host 代码和客户端 bundle 生效。
 
 ### 插件市场（推荐）
 
@@ -85,7 +88,7 @@ DSH **插件 → 实验性插件 → 更多 → 启用「自定义插件市场�
 https://raw.githubusercontent.com/lizhijie429/dsh-push-privacy-guard/main/market/index.json
 ```
 
-搜索 “Push Privacy Guard” 安装。索引使用 DSH 市场格式 1，并已通过 `@deepseek-ai/dsh-plugin-market-index` 校验。
+搜索 “Push Privacy Guard” 安装。索引使用 DSH 市场格式 1，并已通过 `@deepseek-ai/dsh-plugin-market-index` 校验。当前版本 `0.4.1` 使用 npm 源（安装时从 npm 获取），`0.2.1` 保留 git 源供历史版本使用。
 
 ### Git 源
 
@@ -112,13 +115,17 @@ dsh plugin --profile desktop add https://github.com/lizhijie429/dsh-push-privacy
 
 ### 验证安装
 
+DSH 插件页应显示 `Push Privacy Guard`；重启后可从 **设置 → 隐私检查** 打开设置页。日志出现 `plugin.mounted`、`settings-web.registered` 说明 Host 已加载。
+
+本地路径安装时可在插件目录运行：
+
 ```powershell
 cd "$env:USERPROFILE\.dsh\plugins\dsh-push-privacy-guard"
 npm test
 Get-Content state\push-privacy-guard.log -Tail 20
 ```
 
-日志出现 `plugin.mounted`、`settings-web.registered` 说明 Host 已加载；图形化设置页需在重启后从「设置 → 隐私检查」进入。CI 在 `ubuntu-latest` / `windows-latest`（Node 22）上执行 `npm test`，包含真实 git 集成用例。
+CI 在 `ubuntu-latest` / `windows-latest`（Node 22）上执行 `npm test`，包含真实 git 集成用例。
 
 ## 拦截与审批场景
 
