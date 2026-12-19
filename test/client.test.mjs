@@ -193,6 +193,21 @@ test('the stylesheet only references published alias theme tokens', () => {
   assert.equal(match[1].includes('--dsw-color-'), false)
 })
 
+test('the settings cards and field groups stack one block per row', () => {
+  const match = SOURCE.match(/const CSS = `([\s\S]*?)`/)
+  assert.ok(match, 'the page must ship its stylesheet')
+  const css = match[1]
+  // The DSH settings panel gives the page roughly 580px while the viewport stays
+  // wide, so a width media query never fires and two columns left each label
+  // column too narrow to render a label.
+  for (const selector of ['.pg-grid', '.pg-group-fields']) {
+    const rule = css.match(new RegExp(`${selector.replace('.', '\\.')} \\{[^}]*\\}`))
+    assert.ok(rule, `${selector} must ship a rule`)
+    assert.match(rule[0], /grid-template-columns: minmax\(0, 1fr\)/)
+    assert.equal(rule[0].includes('repeat(2'), false)
+  }
+})
+
 test('draft values normalize API fields by type', () => {
   const { exports } = mount()
   const { readDraft, GROUPS } = exports.__settings
