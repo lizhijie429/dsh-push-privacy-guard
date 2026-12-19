@@ -1,0 +1,269 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+
+const SOURCE = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
+
+/** Minimal React stand-in: enough to execute the page module without a DOM. */
+function makeReact() {
+  return {
+    createElement(type, props, ...children) {
+      return { type, props: props ?? {}, children }
+    },
+    useState(initial) {
+      return [typeof initial === 'function' ? initial() : initial, () => {}]
+    },
+    useEffect() {},
+  }
+}
+
+function loadClientModule(reactOverride) {
+  let registration
+  const window = {
+    __ModuleLoader__: {
+      load(entry) {
+        registration = entry
+      },
+    },
+  }
+  new Function('window', SOURCE)(window)
+  assert.ok(registration, 'client bundle must register a module')
+  assert.equal(registration.id, 'dsh-push-privacy-guard')
+  const exports = registration.factory(specifier => {
+    if (specifier === 'react') return reactOverride ?? makeReact()
+    throw new Error(`unexpected require: ${specifier}`)
+  })
+  return exports
+}
+
+function mount() {
+  const exports = loadClientModule()
+  const registered = []
+  const dictionaries = []
+  const ctx = {
+    locale: {
+      bind: () => key => key,
+      register: (ns, dict) => {
+        dictionaries.push({ ns, dict })
+        return () => {}
+      },
+    },
+    slots: {
+      inject(name, callback) {
+        assert.equal(name, 'settings.section')
+        return callback()
+      },
+      register(options, component) {
+        registered.push({ options, component })
+        return () => {}
+      },
+    },
+    effect(effect) {
+      effect()
+    },
+  }
+  exports.apply(ctx)
+  return { exports, registered, dictionaries }
+}
+
+test('the client registers exactly one in-app settings section', () => {
+  const { exports, registered, dictionaries } = mount()
+  assert.deepEqual(exports.inject, ['slots', 'locale'])
+  assert.equal(registered.length, 1)
+  const [entry] = registered
+  assert.equal(entry.options.name, 'settings.section')
+  assert.equal(entry.options.id, 'push-privacy-guard')
+  assert.equal(entry.options.order, 200)
+  assert.equal(entry.options.label(), 'title')
+  // Inserting a host-served page would land here again; the UI guidelines
+  // require a React slot component instead.
+  assert.doesNotMatch(SOURCE, /<iframe/)
+  assert.doesNotMatch(SOURCE, /'iframe'/)
+  assert.equal(dictionaries.length, 1)
+  assert.equal(dictionaries[0].ns, 'settings.push-privacy-guard')
+})
+
+test('the page renders its hero and loading state without a DOM', () => {
+  const { registered } = mount()
+  const component = registered[0].component
+  const element = component({ close() {} })
+  // The registered outlet is a thin wrapper that binds the localized `t`;
+  // render the page it returns, the way the slot owner would.
+  const tree = element.type(element.props)
+  assert.equal(tree.type, 'section')
+  const rendered = JSON.stringify(tree)
+  assert.match(rendered, /pg-page/)
+  assert.match(rendered, /pg-title/)
+  assert.match(rendered, /loading/)
+  // The stylesheet travels with the page and uses only published theme tokens.
+  assert.match(rendered, /--dsw-alias-border-l1/)
+  assert.doesNotMatch(rendered, /--dsw-color-/)
+})
+
+test('the page renders its ready state with config, pending and allowlist data', () => {
+  const fields = [
+    { key: 'enabled', type: 'boolean', group: 'basic', value: true },
+    { key: 'approvalScope', type: 'enum', group: 'policy', value: 'global', options: ['global', 'project', 'session'] },
+    { key: 'maxApprovalItems', type: 'number', group: 'limits', value: 25, min: 1, max: 100 },
+    { key: 'projectWhitelistFile', type: 'string', group: 'project', value: '.dsh/whitelist.json' },
+  ]
+  const data = {
+    ok: true,
+    version: '0.5.0',
+    fields,
+    config: { enabled: true, approvalScope: 'global' },
+    global: {
+      file: 'C:/state/whitelist.json',
+      entries: [{ id: 'abcdabcdabcdabcd', rule: 'email', masked: 'a***@b.c', firstFile: 'src/a.ts', allowed: true }],
+    },
+    project: { file: '.dsh/whitelist.json', entries: [] },
+    pending: [{ identity: '0123456789abcdef', ruleId: 'openai-key', masked: 'sk-a****', file: 'src/config.ts' }],
+    paths: { whitelistFile: 'C:/state/whitelist.json' },
+  }
+  const draft = {}
+  for (const field of fields) {
+    if (field.type === 'boolean') draft[field.key] = field.value
+    else if (field.type === 'number') draft[field.key] = String(field.value)
+    else draft[field.key] = String(field.value)
+  }
+  // Queue the hook states the ready render needs: data, status, error, draft,
+  // field errors, cwd, cwd input, busy and toast.
+  const queued = [data, 'ready', '', draft, {}, '', '', false, null]
+  let index = 0
+  const react = {
+    createElement: (type, props, ...children) => ({ type, props: props ?? {}, children }),
+    useState: () => [queued[index++], () => {}],
+    useEffect: () => {},
+  }
+  const exports = loadClientModule(react)
+  const registered = []
+  exports.apply({
+    locale: { bind: () => key => key, register: () => () => {} },
+    slots: {
+      inject: (_name, callback) => callback(),
+      register: (options, component) => {
+        registered.push({ options, component })
+        return () => {}
+      },
+    },
+    effect: effect => effect(),
+  })
+  let element = registered[0].component({ close() {} })
+  while (element !== null && typeof element === 'object' && typeof element.type === 'function') {
+    element = element.type(element.props)
+  }
+  const rendered = JSON.stringify(element)
+  for (const marker of ['pg-grid', 'statusTitle', 'pendingTitle', 'pg-card', 'pg-table', 'v0.5.0', '0123456789abcdef', 'abcdabcdabcdabcd']) {
+    assert.match(rendered, new RegExp(marker.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))
+  }
+  // The number control renders the saved value and its bounds.
+  assert.match(rendered, /"value":"25"/)
+  assert.match(rendered, /"min":1/)
+})
+
+test('Chinese and English dictionaries expose the same keys', () => {
+  const { dictionaries } = mount()
+  const { zh, en } = dictionaries[0].dict
+  assert.deepEqual(Object.keys(en).sort(), Object.keys(zh).sort())
+  for (const key of ['title', 'subtitle', 'saveConfig', 'pendingTitle', 'field_enabled', 'notice1']) {
+    assert.equal(typeof zh[key], 'string', `zh ${key}`)
+    assert.equal(typeof en[key], 'string', `en ${key}`)
+  }
+})
+
+test('every literal translation key used by the page exists in both dictionaries', () => {
+  const { dictionaries } = mount()
+  const { zh, en } = dictionaries[0].dict
+  const keys = new Set([...SOURCE.matchAll(/\bt\('([A-Za-z0-9_]+)'\)/g)].map(match => match[1]))
+  assert.equal(keys.size > 30, true)
+  for (const key of keys) {
+    assert.equal(typeof zh[key], 'string', `zh is missing ${key}`)
+    assert.equal(typeof en[key], 'string', `en is missing ${key}`)
+  }
+})
+
+test('the stylesheet only references published alias theme tokens', () => {
+  const match = SOURCE.match(/const CSS = `([\s\S]*?)`/)
+  assert.ok(match, 'the page must ship its stylesheet')
+  const tokens = [...match[1].matchAll(/var\((--[a-z0-9-]+)/gi)].map(entry => entry[1])
+  assert.equal(tokens.length > 0, true)
+  for (const token of tokens) {
+    assert.match(token, /^--dsw-alias-/, `${token} is not a published DSH theme token`)
+  }
+  assert.equal(match[1].includes('--dsw-color-'), false)
+})
+
+test('draft values normalize API fields by type', () => {
+  const { exports } = mount()
+  const { readDraft, GROUPS } = exports.__settings
+  const draft = readDraft([
+    { key: 'enabled', type: 'boolean', value: false },
+    { key: 'gitTimeoutMs', type: 'number', value: 5000, min: 1000 },
+    { key: 'approvalScope', type: 'enum', value: 'project', options: ['global', 'project'] },
+    { key: 'projectWhitelistFile', type: 'string', value: '.dsh/whitelist.json' },
+  ])
+  assert.deepEqual(draft, {
+    enabled: false,
+    gitTimeoutMs: '5000',
+    approvalScope: 'project',
+    projectWhitelistFile: '.dsh/whitelist.json',
+  })
+  assert.deepEqual(GROUPS, ['basic', 'policy', 'project', 'limits'])
+})
+
+test('validation and dirty tracking cover number bounds and required text', () => {
+  const { exports } = mount()
+  const { readDraft, countDraftChanges, validateDraft } = exports.__settings
+  const fields = [
+    { key: 'gitTimeoutMs', type: 'number', min: 1000, max: 120000, value: 5000 },
+    { key: 'projectWhitelistFile', type: 'string', value: '.dsh/whitelist.json' },
+    { key: 'enabled', type: 'boolean', value: true },
+  ]
+  const pristine = readDraft(fields)
+  assert.equal(countDraftChanges(fields, pristine, pristine), 0)
+  const edited = { ...pristine, gitTimeoutMs: '10' }
+  assert.equal(countDraftChanges(fields, edited, pristine), 1)
+  const invalid = validateDraft(fields, { ...pristine, gitTimeoutMs: '10', projectWhitelistFile: ' ' }, key => key)
+  assert.equal(invalid.ok, false)
+  assert.equal(invalid.errors.gitTimeoutMs, 'range')
+  assert.equal(invalid.errors.projectWhitelistFile, 'required')
+  assert.equal(validateDraft(fields, pristine, key => key).ok, true)
+})
+
+test('a preserved refresh picks up fields the Host added without touching edits', () => {
+  const { exports } = mount()
+  const { mergeMissingFields } = exports.__settings
+  const current = { enabled: false, approvalScope: 'project' }
+  const merged = mergeMissingFields(current, [
+    { key: 'enabled', type: 'boolean', value: true },
+    { key: 'approvalScope', type: 'enum', value: 'global', options: ['global', 'project'] },
+    { key: 'newField', type: 'string', value: 'fresh' },
+  ])
+  assert.equal(merged.enabled, false, 'the edited value wins')
+  assert.equal(merged.approvalScope, 'project', 'the edited enum wins')
+  assert.equal(merged.newField, 'fresh', 'a new Host field is seeded')
+  // No new fields means no new object, so no redundant state update.
+  assert.equal(mergeMissingFields(current, [{ key: 'enabled', type: 'boolean', value: true }]), current)
+})
+
+test('the API helper always sends the custom client header', async () => {
+  const { exports } = mount()
+  const { request } = exports.__settings
+  const calls = []
+  const original = globalThis.fetch
+  globalThis.fetch = async (url, init) => {
+    calls.push({ url, init })
+    return { status: 200, json: async () => ({ ok: true, fields: [] }) }
+  }
+  try {
+    const payload = await request('/privacy-guard/api')
+    assert.equal(payload.ok, true)
+    assert.equal(calls[0].init.headers['X-Privacy-Guard'], '1')
+    assert.equal(calls[0].init.cache, 'no-store')
+
+    globalThis.fetch = async () => ({ status: 400, json: async () => ({ ok: false, error: 'nope' }) })
+    await assert.rejects(() => request('/privacy-guard/api'), /nope/)
+  } finally {
+    globalThis.fetch = original
+  }
+})

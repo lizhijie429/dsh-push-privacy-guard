@@ -12,7 +12,6 @@ import {
   CONFIG_FIELDS,
   buildStatus,
   createApiHandler,
-  createPageHandler,
 } from '../lib/settings-api.mjs'
 
 const ROOT = fs.mkdtempSync(path.join(os.tmpdir(), 'privacy-settings-'))
@@ -24,12 +23,13 @@ after(() => {
   }
 })
 
-const AUTH = 'test-token'
+/** Header the in-app settings page sends with every request. */
+const CLIENT = { 'x-privacy-guard': '1' }
 const finding = (identity = 'abcabcabcabcabca') => ({
   identity,
   ruleId: 'openai-key',
   label: 'OpenAI API Key',
-  masked: 'sk-a鈥?4',
+  masked: 'sk-a****4',
   file: 'src/config.ts',
 })
 
@@ -67,7 +67,7 @@ function makeCtx(edits = [], { authenticated = true } = {}) {
   }
 }
 
-function invoke(handler, { method = 'GET', url = '/privacy-guard/api', headers = {}, body = undefined } = {}, peer = undefined) {
+function invoke(handler, { method = 'GET', url = '/privacy-guard/api', headers = CLIENT, body = undefined } = {}, peer = undefined) {
   return new Promise((resolve, reject) => {
     const req = new EventEmitter()
     req.method = method
@@ -100,37 +100,38 @@ function invoke(handler, { method = 'GET', url = '/privacy-guard/api', headers =
   })
 }
 
-test('the settings API returns masked status, config fields and pending items only with the token', async () => {
+test('the settings API returns masked status, config fields and pending items only with the client header', async () => {
   const config = makeConfig()
   await addApproved(config.whitelistFile, [finding()])
   rememberPending('settings-session', [finding('defdefdefdefdefd')])
   const ctx = makeCtx()
-  const handler = createApiHandler({ ctx, config, rules: [], token: AUTH })
+  const handler = createApiHandler({ ctx, config, rules: [] })
 
-  const denied = await invoke(handler)
+  const denied = await invoke(handler, { headers: {} })
   assert.equal(denied.status, 403)
+  assert.equal(denied.json.error, 'missing client header')
 
   const crossOrigin = await invoke(handler, {
-    headers: { 'x-privacy-guard-token': AUTH, origin: 'https://evil.example', host: '127.0.0.1:1234' },
+    headers: { ...CLIENT, origin: 'https://evil.example', host: '127.0.0.1:1234' },
   })
   assert.equal(crossOrigin.status, 403)
 
-  const ok = await invoke(handler, { headers: { 'x-privacy-guard-token': AUTH } })
+  const ok = await invoke(handler)
   assert.equal(ok.status, 200)
   assert.equal(ok.json.ok, true)
   assert.equal(ok.json.global.entries.length, 1)
   assert.equal(ok.json.pending.length, 1)
   assert.ok(ok.json.fields.some(field => field.key === 'approvalScope'))
   assert.equal(ok.json.fields.length, CONFIG_FIELDS.length)
+  assert.match(ok.json.version, /^\d+\.\d+\.\d+/)
 })
 
 test('the settings API saves only declared volatile fields through the config editor', async () => {
   const config = makeConfig()
   const edits = []
-  const handler = createApiHandler({ ctx: makeCtx(edits), config, rules: [], token: AUTH })
+  const handler = createApiHandler({ ctx: makeCtx(edits), config, rules: [] })
   const saved = await invoke(handler, {
     method: 'POST',
-    headers: { 'x-privacy-guard-token': AUTH },
     body: { action: 'save-config', values: { enabled: false, approvalScope: 'project', maxApprovalItems: 25 } },
   })
   assert.equal(saved.status, 200)
@@ -139,14 +140,12 @@ test('the settings API saves only declared volatile fields through the config ed
 
   const invalid = await invoke(handler, {
     method: 'POST',
-    headers: { 'x-privacy-guard-token': AUTH },
     body: { action: 'save-config', values: { approvalScope: 'nope' } },
   })
   assert.equal(invalid.status, 400)
 
   const unknown = await invoke(handler, {
     method: 'POST',
-    headers: { 'x-privacy-guard-token': AUTH },
     body: { action: 'save-config', values: { unknownField: true } },
   })
   assert.equal(unknown.status, 400)
@@ -155,18 +154,16 @@ test('the settings API saves only declared volatile fields through the config ed
 test('the settings API allows only pending items and projects must resolve to a real repository', async () => {
   const config = makeConfig()
   rememberPending('settings-session', [finding('aaaabbbbccccdddd')])
-  const handler = createApiHandler({ ctx: makeCtx(), config, rules: [], token: AUTH })
+  const handler = createApiHandler({ ctx: makeCtx(), config, rules: [] })
 
   const unknown = await invoke(handler, {
     method: 'POST',
-    headers: { 'x-privacy-guard-token': AUTH },
     body: { action: 'allow', scope: 'global', target: 'ffffffffffffffff' },
   })
   assert.equal(unknown.status, 400)
 
   const allowed = await invoke(handler, {
     method: 'POST',
-    headers: { 'x-privacy-guard-token': AUTH },
     body: { action: 'allow', scope: 'global', target: 'aaaabbbbccccdddd' },
   })
   assert.equal(allowed.status, 200)
@@ -181,7 +178,6 @@ test('the settings API allows only pending items and projects must resolve to a 
     JSON.stringify({ version: 1, entries: [{ id: '1234123412341234', rule: 'email', masked: 'a***@b.c', allowed: true }] }),
   )
   const status = await invoke(handler, {
-    headers: { 'x-privacy-guard-token': AUTH },
     url: `/privacy-guard/api?cwd=${encodeURIComponent(repo)}`,
   })
   assert.equal(status.status, 200)
@@ -189,7 +185,6 @@ test('the settings API allows only pending items and projects must resolve to a 
 
   const clear = await invoke(handler, {
     method: 'POST',
-    headers: { 'x-privacy-guard-token': AUTH },
     body: { action: 'clear', scope: 'project', cwd: repo },
   })
   assert.equal(clear.status, 200)
@@ -197,33 +192,9 @@ test('the settings API allows only pending items and projects must resolve to a 
 
   const bad = await invoke(handler, {
     method: 'POST',
-    headers: { 'x-privacy-guard-token': AUTH },
     body: { action: 'allow', scope: 'project', target: 'aaaabbbbccccdddd', cwd: path.join(ROOT, 'missing') },
   })
   assert.equal(bad.status, 400)
-})
-
-test('the standalone page embeds the token and the API endpoint', async () => {
-  const page = createPageHandler({ ctx: makeCtx(), token: AUTH, config: makeConfig() })
-  const response = await new Promise((resolve, reject) => {
-    let payload = ''
-    let status = 0
-    const req = { method: 'GET' }
-    const res = {
-      writeHead(code) {
-        status = code
-      },
-      end(data) {
-        if (data !== undefined) payload += String(data)
-        resolve({ status, body: payload })
-      },
-    }
-    Promise.resolve(page(req, res)).catch(reject)
-  })
-  assert.equal(response.status, 200)
-  assert.match(response.body, /privacy-guard\/api/)
-  assert.match(response.body, new RegExp(AUTH))
-  assert.match(response.body, /项目白名单/)
 })
 
 test('buildStatus does not require a repository and reports config warnings', async () => {
@@ -233,6 +204,7 @@ test('buildStatus does not require a repository and reports config warnings', as
   assert.equal(status.repoState.error, '未填写仓库路径')
   assert.equal(status.config.approvalScope, 'global')
 })
+
 test('the package ships display metadata with resolvable detail documents', async () => {
   const root = new URL('../', import.meta.url)
   const manifest = JSON.parse(fs.readFileSync(new URL('package.json', root), 'utf8'))
@@ -251,18 +223,29 @@ test('the package ships display metadata with resolvable detail documents', asyn
     assert.ok(fs.existsSync(image), `${image.pathname} must exist`)
   }
 })
-test('the package ships a web settings section client bundle', async () => {
+
+test('the package ships an in-app React settings section, not a host-served page', async () => {
   const manifest = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
   assert.equal(manifest.exports['./client'], './client.js')
   assert.ok(manifest.files.includes('client.js'))
   assert.equal(manifest.dsh.client.platform, 'web')
   assert.equal(manifest.dsh.client.immediately, true)
   assert.ok(manifest.dsh.client.inject.includes('@deepseek-ai/dsh-client-ui-settings'))
+  // The page calls ctx.locale.bind/register; the client module table must order
+  // the locale package before this entry.
+  assert.ok(manifest.dsh.client.inject.includes('@deepseek-ai/dsh-client-locale'))
   const client = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')
   assert.match(client, /__ModuleLoader__\.load/)
   assert.match(client, /settings\.section/)
-  assert.match(client, /privacy-guard\/settings/)
+  assert.match(client, /privacy-guard\/api/)
+  // The DSH UI guidelines require a slot component: an iframe would not inherit
+  // the host theme, light/dark switching or the client locale.
+  assert.doesNotMatch(client, /<iframe/)
+  assert.doesNotMatch(client, /'iframe'/)
+  assert.doesNotMatch(client, /privacy-guard\/settings/)
+  assert.equal(fs.existsSync(new URL('../lib/settings-page.mjs', import.meta.url)), false)
 })
+
 test('loopback classification accepts 127/8, ::1 and IPv4-mapped forms', async () => {
   const { isLoopbackHost } = await import('../lib/settings-api.mjs')
   const loopback = [
@@ -293,9 +276,10 @@ test('loopback classification accepts 127/8, ::1 and IPv4-mapped forms', async (
   ]
   for (const host of remote) assert.equal(isLoopbackHost(host), false, `${host} must not classify as loopback`)
 })
+
 test('routes register only on a loopback web server', async () => {
   const routes = []
-  const makeCtx = (host) => ({
+  const makeRouteCtx = (host) => ({
     get: () => undefined,
     inject(_names, callback) {
       callback({
@@ -311,69 +295,54 @@ test('routes register only on a loopback web server', async () => {
       })
     },
   })
-  const config = makeConfig()
-  const specs = {}
   const { registerSettingsWeb } = await import('../lib/settings-api.mjs')
-  registerSettingsWeb(makeCtx('127.0.0.1'), { config, rules: [], log: () => {} })
-  assert.deepEqual(routes.map(route => route.path).sort(), ['/privacy-guard/api', '/privacy-guard/settings'])
+  registerSettingsWeb(makeRouteCtx('127.0.0.1'), { config: makeConfig(), rules: [], log: () => {} })
+  assert.deepEqual(routes.map(route => route.path), ['/privacy-guard/api'])
   assert.ok(routes.every(route => route.auth === 'required'), 'settings routes must require Host authentication')
   routes.length = 0
-  registerSettingsWeb(makeCtx('::ffff:127.0.0.1'), { config, rules: [], log: () => {} })
-  assert.deepEqual(routes.map(route => route.path).sort(), ['/privacy-guard/api', '/privacy-guard/settings'])
+  registerSettingsWeb(makeRouteCtx('::ffff:127.0.0.1'), { config: makeConfig(), rules: [], log: () => {} })
+  assert.deepEqual(routes.map(route => route.path), ['/privacy-guard/api'])
   routes.length = 0
-  registerSettingsWeb(makeCtx('0.0.0.0'), { config, rules: [], log: () => {} })
+  registerSettingsWeb(makeRouteCtx('0.0.0.0'), { config: makeConfig(), rules: [], log: () => {} })
   assert.equal(routes.length, 0)
 })
-test('the settings page and API reject requests that lack Host connection authentication', async () => {
+
+test('the settings API rejects requests that lack Host connection authentication', async () => {
   const config = makeConfig()
   const unauthenticated = makeCtx([], { authenticated: false })
-  const handler = createApiHandler({ ctx: unauthenticated, config, rules: [], token: AUTH })
-  const api = await invoke(handler, { headers: { 'x-privacy-guard-token': AUTH } })
+  const handler = createApiHandler({ ctx: unauthenticated, config, rules: [] })
+  const api = await invoke(handler)
   assert.equal(api.status, 401)
-
-  const page = createPageHandler({ ctx: unauthenticated, token: AUTH, config })
-  const response = await invoke(page, { url: '/privacy-guard/settings' })
-  assert.equal(response.status, 401)
-  assert.ok(!response.body.includes(AUTH))
 
   const noConnection = makeCtx([], { authenticated: true })
   noConnection.get = name => (name === 'webServer' ? { protocol: 'http:' } : undefined)
-  const noConnectionApi = createApiHandler({ ctx: noConnection, config, rules: [], token: AUTH })
-  assert.equal((await invoke(noConnectionApi, { headers: { 'x-privacy-guard-token': AUTH } })).status, 401)
+  const noConnectionApi = createApiHandler({ ctx: noConnection, config, rules: [] })
+  assert.equal((await invoke(noConnectionApi)).status, 401)
 })
 
-test('the settings routes trust the Peer the web server already admitted', async () => {
+test('the settings API trusts the Peer the web server already admitted', async () => {
   const config = makeConfig()
   const peer = { principal: { kind: 'owner' } }
   // A host that passes a Peer needs no connection service: DSH 0.3 verified the
   // credential before invoking the route handler.
   const ctx = { get: () => undefined }
-  const api = createApiHandler({ ctx, config, rules: [], token: AUTH })
+  const api = createApiHandler({ ctx, config, rules: [] })
 
-  const withoutToken = await invoke(api, {}, peer)
-  assert.equal(withoutToken.status, 403, 'the per-process page token still gates reads')
+  const missingHeader = await invoke(api, { headers: {} }, peer)
+  assert.equal(missingHeader.status, 403, 'the in-app client header still gates reads')
 
   const crossOrigin = await invoke(
     api,
-    { headers: { 'x-privacy-guard-token': AUTH, origin: 'https://evil.example', host: '127.0.0.1:1234' } },
+    { headers: { ...CLIENT, origin: 'https://evil.example', host: '127.0.0.1:1234' } },
     peer,
   )
   assert.equal(crossOrigin.status, 403, 'a cross-origin caller is still refused')
 
-  const ok = await invoke(api, { headers: { 'x-privacy-guard-token': AUTH } }, peer)
+  const ok = await invoke(api, {}, peer)
   assert.equal(ok.status, 200)
   assert.equal(ok.json.ok, true)
 
   // A trailing argument that is not a Peer must not authorize anything.
-  const notAPeer = await invoke(api, { headers: { 'x-privacy-guard-token': AUTH } }, () => {})
+  const notAPeer = await invoke(api, {}, () => {})
   assert.equal(notAPeer.status, 401)
-
-  const page = createPageHandler({ ctx, token: AUTH, config })
-  const rendered = await invoke(page, { url: '/privacy-guard/settings' }, peer)
-  assert.equal(rendered.status, 200)
-  assert.match(rendered.body, new RegExp(AUTH))
-
-  // Without a Peer the older fallback still fails closed.
-  const fallback = await invoke(api, { headers: { 'x-privacy-guard-token': AUTH } })
-  assert.equal(fallback.status, 401)
 })

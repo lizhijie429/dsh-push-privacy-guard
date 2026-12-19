@@ -19,7 +19,7 @@ DSH（DeepSeek Harness）Host 插件：在 Agent 执行 `git commit`、`git push
 - **推送前检查**：只读计算真正上传范围（`git -C`、多/通配 refspec、`--force`、`--all`、`--mirror`、`--delete`、`gh repo sync`），逐个提交扫描，并检查待推送提交信息与 tag 消息。
 - **首次全仓扫描**：仓库第一次通过 DSH 推送时询问是否先扫描整个 `HEAD` 的已跟踪文件（`.gitignore` 天然排除）。
 - **三级白名单**：全局 `~/.dsh/push-privacy-guard/whitelist.json`、仓库内项目白名单 `.dsh/privacy-guard-whitelist.json`（项目级优先，可用 `allowed:false` 撤销）、仅当前会话的内存白名单。白名单只存掩码与 identity 哈希，不存明文。
-- **四种管理通道**：DSH 审批面板、`/privacy-guard` 斜杠命令、对话内 `privacy_guard` 工具、Web/桌面客户端图形化设置页。
+- **四种管理通道**：DSH 审批面板、`/privacy-guard` 斜杠命令、对话内 `privacy_guard` 工具、Web/桌面客户端内的图形化设置分栏（React 组件，跟随 DSH 明暗主题与界面语言）。
 - **失败关闭**：识别为 commit/push 后，扫描失败、超时、git 查询失败或无法获得授权都会阻止命令；无法定位仓库默认拒绝；插件初始化失败时也会注册最小兜底拒绝 commit/push（显式 `enabled:false` 除外）。
 - **原生 DSH 配置**：导出 Cordis `Config`（Schemastery），开关/模式/上限/路径为 `.volatile()`，在设置页修改后热生效；零运行时依赖（仅 `node:*`，Schemastery 按 MIT 内嵌在 `vendor/`）。
 
@@ -93,7 +93,7 @@ dsh plugin --profile web add dsh-push-privacy-guard
 
 ### 验证安装
 
-DSH 插件页应显示 `Push Privacy Guard`；重启后可从 **设置 → 隐私检查** 打开设置页。日志出现 `plugin.mounted`、`settings-web.registered` 说明 Host 已加载。默认日志在用户级状态目录：`~/.dsh/push-privacy-guard/push-privacy-guard.log`（设置 `$DSH_HOME` 时随根目录变化）。
+DSH 插件页应显示 `Push Privacy Guard`；重启后可从 **设置 → 隐私检查** 打开设置分栏。日志出现 `plugin.mounted`、`settings-web.registered` 说明 Host 已加载。默认日志在用户级状态目录：`~/.dsh/push-privacy-guard/push-privacy-guard.log`（设置 `$DSH_HOME` 时随根目录变化）。
 
 ### 从旧版安装方式迁移（更新失败时先看这里）
 
@@ -121,7 +121,7 @@ DSH 插件页应显示 `Push Privacy Guard`；重启后可从 **设置 → 隐�
 
 | DSH 版本 | 状态 | 说明 |
 | --- | --- | --- |
-| `0.3.0-rc.4` | 已验证 | 当前版本；在真实桌面 profile（Electron 内置 Node 24.22.3）中加载，`tools/pre-execute`、`/privacy-guard` 命令、`privacy_guard` 工具、设置页路由与 `settings.section` 客户端分栏全部处于 active；完整测试通过 |
+| `0.3.0-rc.4` | 已验证 | 当前版本；在真实桌面 profile（Electron 内置 Node 24.22.3）中加载，`tools/pre-execute`、`/privacy-guard` 命令、`privacy_guard` 工具、设置 API 与 `settings.section` 客户端分栏全部处于 active；完整测试通过。0.5.0 的 React 设置分栏由单元测试覆盖，尚未在真实 GUI 内重新截图 |
 | `0.3.0-rc.1` | 已验证 | 逐项核对 `tools/pre-execute`、`PreToolDecision`、`ToolExecution`、审批、命令、`WebRoute.handler`/`Peer`、`workingDirectory.get`、`loader/volatile-update`、`settings.section`；rc.1→rc.4 的四份 upgrade guide 只涉及 CUA 与 Chat 预设，与本插件无交集 |
 | `0.2.2-rc.1` ~ `0.2.2-rc.5` | 已验证 | 当前 stable；在真实桌面 profile 中加载，完整测试通过 |
 | `0.2.3-alpha.3` / `0.2.3-alpha.4` | 静态兼容检查 | 按 0.2.3 upgrade guide 与解包后的包源码逐项核对（工具注册、`WebRoute.auth`、审批、命令、client manifest、设置槽位）；未在真实 alpha 进程中运行 |
@@ -136,8 +136,8 @@ DSH 插件页应显示 `Push Privacy Guard`；重启后可从 **设置 → 隐�
 - **Client**：React 19 兼容（仅使用 `React.createElement`）；`useTheme`、响应式和文档标准 props 由宿主注入，插件组件不自行构造。
 - **拦截决策**：拒绝时返回 `PreToolDecision` 的 `{ kind: 'deny', reason, info }`，其中 `info` 为 `PrivacyGuardError` / `PRIVACY_GUARD_BLOCKED`，宿主据此在 `tool/result` 与会话日志里记录稳定的错误标识；旧版本只读取 `kind` 与 `reason`，多余的 `info` 被忽略。
 - **审批**：调用 `ctx.approval.request({ agent, toolName, callId, reason, displayReason, signal })`；`displayReason` 使用宿主约定的 `{ en, zh, ... }` 本地化结构，`reason` 仍是审计文本，两者都不含命中的原始值。审批只在 `tools/pre-execute` 期间发起，此时会话必然处于未结束的轮次内，满足 0.3.0 对开放轮次的要求。
-- **WebServer**：0.3.0 的 `WebRoute.handler` 在准入后额外收到 WebServer 已选定的 `Peer`；设置页与 API 优先采信该 `Peer`，不再重复校验凭据。0.2.x 不传 `Peer`，此时仍由处理函数内的 `connection.admit()` 完成 Host/Origin 栅栏与浏览器凭据校验。两条路径都失败关闭：既无 `Peer` 又无 `connection` 服务时不返回任何页面或数据。
-- **回环判定**：设置页仅在 `webServer.host` 为回环地址时注册，判定语义与宿主 `isLoopbackHost()` 一致——`127.0.0.0/8`、`::1`（含 `0:0:0:0:0:0:0:1`、`::0.0.0.1` 等写法）以及 IPv4-mapped 形式（如 `::ffff:127.0.0.1`），可带 `%zone`；`0.0.0.0`、`::` 等非回环绑定直接跳过。
+- **WebServer**：0.3.0 的 `WebRoute.handler` 在准入后额外收到 WebServer 已选定的 `Peer`；设置 API 优先采信该 `Peer`，不再重复校验凭据。0.2.x 不传 `Peer`，此时仍由处理函数内的 `connection.admit()` 完成 Host/Origin 栅栏与浏览器凭据校验。两条路径都失败关闭：既无 `Peer` 又无 `connection` 服务时不返回任何数据。
+- **回环判定**：设置 API 仅在 `webServer.host` 为回环地址时注册，判定语义与宿主 `isLoopbackHost()` 一致——`127.0.0.0/8`、`::1`（含 `0:0:0:0:0:0:0:1`、`::0.0.0.1` 等写法）以及 IPv4-mapped 形式（如 `::ffff:127.0.0.1`），可带 `%zone`；`0.0.0.0`、`::` 等非回环绑定直接跳过。
 - **命令**：`ctx.commands.register({ name, description, input, handler })` 的 `handler` 返回 `{ kind: 'success' | 'error', text }`，与 0.3.0 的 `CommandResult` 一致。
 - **Schemastery**：vendor `3.18.5` 实现 `~standard`，0.3.0 的 `Config.listConfigs` 能把 schema 投影成完整表单（`status: "schema"`，无 `limitations`）；`volatile` 字段沿用 `loader/volatile-update` 热更新。
 
@@ -251,10 +251,10 @@ DSH 插件页应显示 `Push Privacy Guard`；重启后可从 **设置 → 隐�
 1. **DSH 审批面板**（主通道）：guard 与 `privacy_guard` 工具调用 `ctx.approval.request()`；面板显示规则、掩码、文件、identity（工具审批）或命中清单（guard 审批），批准/拒绝/取消决定命令是否放行。会话策略 `never` 时一律失败关闭。
 2. **`/privacy-guard` 命令**：用户专属，适合快速查看 `pending`、放行/撤销、清空、扫描与仓库初始化管理；命令不产生模型消息。
 3. **`privacy_guard` 工具**：在对话中让助手完成放行/撤销；写操作强制二次审批，适合“把最近这条放行到本项目”的自然语言流程。
-4. **图形化设置页**：DSH 客户端（Web GUI / 桌面客户端）**设置 → 隐私检查**。页面提供服务状态、可热更新的插件配置、最近拦截一键放行、全局/项目白名单增删清空；项目页输入仓库路径后管理项目文件。桌面客户端通过 `dsh-app://app` 协议把请求转发到本地 Host，无需另开浏览器。Web GUI 也可直接访问 `http://<GUI 地址>/privacy-guard/settings`。
+4. **图形化设置分栏**：DSH 客户端（Web GUI / 桌面客户端）**设置 → 隐私检查**。页面是注册进 `settings.section` 的 React 组件（不经过 iframe），提供运行状态、可热更新的插件配置（逐字段校验、未保存提示与「放弃修改」）、最近拦截一键放行、全局/项目白名单增删清空；项目区域输入仓库路径后管理项目文件。页面是宿主 UI 的一部分，跟随 DSH 的明暗主题与界面语言。
 5. **手动编辑文件**：`~/.dsh/push-privacy-guard/whitelist.json`、项目白名单文件可手工维护（只支持掩码/identity），修改后立即生效；项目路径必须位于仓库根内。
 
-图形化设置页与 API 都会先经过宿主 `connection.admit()` 认证（Host/Origin 栅栏 + 签名浏览器/API cookie）：未认证请求直接返回 401，不会拿到页面或操作 token；认证通过后页面内还要求每进程随机 token 才可修改白名单/配置。路由仅当 Host `webServer` 绑定回环地址时注册；页面不返回明文。配置保存经 DSH `configEditor` 写入 profile，`volatile` 字段热生效；会话级放行因页面无会话上下文，仍在命令/对话中完成。
+设置 API 先经过宿主连接认证（0.3.0+ 由 WebServer 准入并传入 `Peer`；0.2.x 由处理函数调用 `connection.admit()`，Host/Origin 栅栏 + 签名浏览器/API cookie）：未认证请求直接返回 401。页面是同源 React 组件，每个请求额外携带自定义头 `x-privacy-guard: 1`，跨站表单或导航无法伪造，写操作还会再校验 `Origin`。路由仅当 Host `webServer` 绑定回环地址时注册；接口不返回明文。配置保存经 DSH `configEditor` 写入 profile，`volatile` 字段热生效；会话级放行因页面无会话上下文，仍在命令/对话中完成。
 
 ## 已知限制
 
@@ -273,8 +273,8 @@ DSH 插件页应显示 `Push Privacy Guard`；重启后可从 **设置 → 隐�
 - **会话级放行仅内存**：DSH 重启/插件重载后失效；宿主无法提供稳定 session id 时会话操作失败关闭，不会退回共享桶。
 - **多进程并发写白名单**：全局/项目白名单只在单进程内串行；同时运行多个 DSH 进程可能相互覆盖。
 - **不清理仓库**：插件只负责阻止/放行，不会删除已提交的敏感信息或改写历史。
-- **图形化设置页**：仅在 Host `webServer` 绑定回环地址（`127.0.0.0/8`、`::1` 及 `::ffff:127.0.0.1` 等 mapped 形式）时注册；非回环绑定会跳过（避免 LAN 暴露）。页面与 API 先采信 WebServer 已准入的 `Peer`（0.3.0+，不再重复校验凭据），旧版本改用宿主 `connection.admit()` 完成同样校验；未认证请求返回 401 且不会返回操作 token。桌面客户端依赖 `dsh-app://app` 转发；若客户端 bundle 未加载，重启 DSH 或使用命令/对话。
-- **i18n 与测试**：命令/工具回复目前为中文硬编码，未接入 DSH locale；CI 只覆盖 Node 单元/集成测试，未在真实 DSH 进程内自动化验证审批 UI；vendored Schemastery 为 3.18.5，宿主为 3.19.0。
+- **图形化设置分栏**：设置 API 仅在 Host `webServer` 绑定回环地址（`127.0.0.0/8`、`::1` 及 `::ffff:127.0.0.1` 等 mapped 形式）时注册；非回环绑定会跳过（避免 LAN 暴露）。API 先采信 WebServer 已准入的 `Peer`（0.3.0+，不再重复校验凭据），旧版本改用宿主 `connection.admit()` 完成同样校验；未认证请求返回 401。若客户端 bundle 未加载，重启 DSH 或使用命令/对话。
+- **i18n 与测试**：设置分栏已接入 DSH locale（中/英）；命令/工具回复仍为中文硬编码。CI 只覆盖 Node 单元/集成测试，未在真实 DSH 进程内自动化验证审批 UI；vendored Schemastery 为 3.18.5，宿主为 3.19.0。
 
 ## 社区与市场
 
