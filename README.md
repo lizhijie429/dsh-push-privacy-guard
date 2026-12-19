@@ -75,13 +75,13 @@ DSH（DeepSeek Harness）Host 插件：在 Agent 执行 `git commit`、`git push
 ### 插件页 / 插件市场（推荐）
 
 - **桌面端**：**插件页 → 添加插件**，输入 `dsh-push-privacy-guard`；之后的升级用该行的「更新」。
-- **插件市场**：**插件 → 实验性插件 → 更多 → 启用「自定义插件市场」**，在 **插件 → 发现 → 索引源** 添加：
+- **插件市场**：**插件 → 实验性插件 → 更多 → 启用「自定义插件市场」**，在 **插件 → 发现 → 索引源** 添加统一索引（推荐，加一次即可看到作者全部三个插件）：
 
   ```text
-  https://raw.githubusercontent.com/lizhijie429/dsh-push-privacy-guard/main/market/index.json
+  https://lizhijie429.github.io/dsh-plugins/index.json
   ```
 
-  搜索 “Push Privacy Guard” 安装。
+  只想看本插件时，也可以只添加单插件索引 `https://raw.githubusercontent.com/lizhijie429/dsh-push-privacy-guard/main/market/index.json`。搜索 “Push Privacy Guard” 安装。
 
 ### CLI（web / headless / 自建 profile）
 

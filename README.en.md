@@ -75,13 +75,13 @@ Placeholders (`${…}`, `{{…}}`, `<…>`, `your_*`, `changeme`, `process.env.*
 ### Plugins page / plugin market (recommended)
 
 - **Desktop app**: **Plugins → Add plugin**, enter `dsh-push-privacy-guard`; use the row's **Update** button for later versions.
-- **Plugin market**: **Plugins → Experimental plugins → More → enable “Custom plugin market”**, then add this index under **Plugins → Discover → Index sources**:
+- **Plugin market**: **Plugins → Experimental plugins → More → enable “Custom plugin market”**, then add the unified index under **Plugins → Discover → Index sources** (recommended — one source lists all three plugins of this author):
 
   ```text
-  https://raw.githubusercontent.com/lizhijie429/dsh-push-privacy-guard/main/market/index.json
+  https://lizhijie429.github.io/dsh-plugins/index.json
   ```
 
-  Search for “Push Privacy Guard” and install.
+  To see only this plugin, the single-plugin index still works: `https://raw.githubusercontent.com/lizhijie429/dsh-push-privacy-guard/main/market/index.json`. Search for “Push Privacy Guard” and install.
 
 ### CLI (web / headless / custom profiles)
 
