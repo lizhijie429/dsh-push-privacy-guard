@@ -1,13 +1,11 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Push Privacy Guard">
+<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36" fill="none" role="img" aria-label="Push privacy guard">
   <defs>
-    <linearGradient id="shield" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#3b82f6"/>
-      <stop offset="1" stop-color="#1d4ed8"/>
+    <linearGradient id="ppg-shield" x1="18" y1="6" x2="18" y2="30" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#7AC2FF"/>
+      <stop offset="1" stop-color="#4A65E8"/>
     </linearGradient>
   </defs>
-  <path d="M32 4 8 13v17c0 14.2 9.8 25.6 24 30 14.2-4.4 24-15.8 24-30V13L32 4Z" fill="url(#shield)" stroke="#0b2a6b" stroke-width="2"/>
-  <circle cx="30" cy="29" r="9.5" fill="none" stroke="#ffffff" stroke-width="3.5"/>
-  <path d="M37 36.5 45 45" fill="none" stroke="#ffffff" stroke-width="4" stroke-linecap="round"/>
-  <rect x="26.5" y="26.5" width="7" height="6" rx="1.6" fill="#ffffff"/>
-  <path d="M28 26.5v-2a2 2 0 0 1 4 0v2" fill="none" stroke="#ffffff" stroke-width="1.8"/>
+  <path d="M18 6L28.5 9.5V17.2C28.5 23.1 24.08 28.4 18 30C11.92 28.4 7.5 23.1 7.5 17.2V9.5L18 6Z" fill="url(#ppg-shield)"/>
+  <circle cx="18" cy="16.1" r="2.15" fill="#FFFFFF"/>
+  <path d="M17.1 17.8H18.9L19.62 21.7C19.69 22.03 19.43 22.34 19.09 22.34H16.91C16.57 22.34 16.31 22.03 16.38 21.7L17.1 17.8Z" fill="#FFFFFF"/>
 </svg>
