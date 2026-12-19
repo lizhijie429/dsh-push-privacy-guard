@@ -10,8 +10,9 @@
  *     is user-only and never becomes a model message.
  *
  * Design notes:
- *   - zero runtime dependencies (node built-ins only), mountable by absolute
- *     path or as a bundle;
+ *   - zero runtime dependencies (node built-ins only), installed as an npm
+ *     bundle; mutable state lives in the user-level state directory so a
+ *     package update never resets the whitelist;
  *   - fail-closed for recognised commit/push commands: a scan error blocks the
  *     command rather than risking an upload;
  *   - the raw matched value never reaches the model, the approval reason, the
@@ -20,7 +21,6 @@
  * @module dsh-push-privacy-guard
  */
 
-import { fileURLToPath } from 'node:url'
 import { executePrivacyCommand } from './lib/commands.mjs'
 import { normalizeConfig } from './lib/config.mjs'
 import { createGitRunner } from './lib/git.mjs'
@@ -28,6 +28,7 @@ import { createFallbackGuard, createGuard, resolveSessionCwd } from './lib/guard
 import { createLog } from './lib/log.mjs'
 import { compileRules } from './lib/rules.mjs'
 import { sessionIdOf } from './lib/scopes.mjs'
+import { resolveStateDir } from './lib/state-dir.mjs'
 import { registerPrivacyTool } from './lib/tool.mjs'
 import { registerSettingsWeb } from './lib/settings-api.mjs'
 
@@ -40,8 +41,6 @@ export { Config } from './lib/schema.mjs'
 /** The tool registry is required; `commands` is used opportunistically. */
 export const inject = ['tools']
 
-const PLUGIN_DIR = fileURLToPath(new URL('.', import.meta.url))
-
 /**
  * Mount the guard and its management command.
  *
@@ -52,8 +51,11 @@ export function apply(ctx, rawConfig) {
   let log = () => {}
   let guardReady = false
   let fallbackReady = false
+  // The whitelist, repository markers and debug log are user data: keep them
+  // under the DSH home so updating the package never resets them.
+  const stateDir = resolveStateDir()
   try {
-    const config = normalizeConfig(rawConfig, PLUGIN_DIR)
+    const config = normalizeConfig(rawConfig, stateDir)
     log = createLog(config.logFile)
     const warn = message => {
       log(`config.warning ${message}`)
@@ -73,7 +75,7 @@ export function apply(ctx, rawConfig) {
     // running guard and commands see the new switches immediately.
     const reloadVolatileConfig = () => {
       try {
-        const next = normalizeConfig(rawConfig, PLUGIN_DIR)
+        const next = normalizeConfig(rawConfig, stateDir)
         for (const message of next.warnings) warn(message)
         Object.assign(config, next)
         log(

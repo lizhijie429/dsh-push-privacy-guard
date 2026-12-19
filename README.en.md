@@ -18,7 +18,7 @@ Core capabilities:
 - **Pre-commit check**: scans the index, `commit -a` / pathspec / `git add` combinations and untracked files, plus `-m` / `-F` / `--trailer` commit messages.
 - **Pre-push check**: computes, read-only, what a push would upload (`git -C`, multiple/wildcard refspecs, `--force`, `--all`, `--mirror`, `--delete`, `gh repo sync`), scans commit by commit and also checks pushed messages and tag messages.
 - **First-push full scan**: asks once whether to scan all tracked files in `HEAD`; content ignored by `.gitignore` is naturally excluded.
-- **Three whitelist scopes**: global `state/whitelist.json`, repository project whitelist `.dsh/privacy-guard-whitelist.json` (project overrides global; `allowed:false` revokes), and in-memory session-only approvals. The whitelist stores masked values and identity hashes only, never plaintext.
+- **Three whitelist scopes**: global `~/.dsh/push-privacy-guard/whitelist.json`, repository project whitelist `.dsh/privacy-guard-whitelist.json` (project overrides global; `allowed:false` revokes), and in-memory session-only approvals. The whitelist stores masked values and identity hashes only, never plaintext.
 - **Four management surfaces**: DSH approval panel, `/privacy-guard` slash command, conversation-facing `privacy_guard` tool, and the graphical Settings page in the Web/desktop client.
 - **Fail closed**: once a commit/push is recognised, scan errors, timeouts, failed git queries and unavailable approval all block the command; an unlocatable repository is denied by default, and a failed initialization installs a minimal fallback that denies commit/push (unless `enabled:false` is explicit).
 - **Native DSH configuration**: exports a Cordis `Config` (Schemastery); switches, modes, limits and paths are `.volatile()` and apply live from the settings page. Zero runtime dependencies (Node `node:*` built-ins only; Schemastery is vendored under the MIT license).
@@ -70,65 +70,52 @@ Placeholders (`${…}`, `{{…}}`, `<…>`, `your_*`, `changeme`, `process.env.*
 
 ## Installation
 
-### npm (published)
+> **The npm package is the only supported source.** The package ships its own `dsh.bundle.patch` (`cordis.patch.yml`, row id `push-privacy-guard`), so no profile patch is needed. Do **not** `insert` the plugin directory by absolute path: once the npm bundle is installed too, the leftover row with the same id shadows the bundle row, and every update fails at the enable step (see “Migrating from the old install methods”).
 
-[dsh-push-privacy-guard](https://www.npmjs.com/package/dsh-push-privacy-guard) is published on npm; the current version is `0.4.3`:
+### Plugins page / plugin market (recommended)
+
+- **Desktop app**: **Plugins → Add plugin**, enter `dsh-push-privacy-guard`; use the row's **Update** button for later versions.
+- **Plugin market**: **Plugins → Experimental plugins → More → enable “Custom plugin market”**, then add this index under **Plugins → Discover → Index sources**:
+
+  ```text
+  https://raw.githubusercontent.com/lizhijie429/dsh-push-privacy-guard/main/market/index.json
+  ```
+
+  Search for “Push Privacy Guard” and install.
+
+### CLI (web / headless / custom profiles)
 
 ```powershell
-# Desktop client
-dsh plugin --profile desktop add dsh-push-privacy-guard
-# Web client
 dsh plugin --profile web add dsh-push-privacy-guard
 ```
 
-Use `dsh-push-privacy-guard@0.4.3` to pin the version. `dsh plugin add` only adds the package to the profile's dependencies; enable the `Push Privacy Guard` bundle on the **Plugins** page afterwards, and restart DSH if the change does not apply.
+Pin a version with `dsh-push-privacy-guard@<version>`. Then enable the `Push Privacy Guard` bundle on the Plugins page and restart DSH if the Host code or client bundle does not apply.
 
-### Plugin market (recommended)
+### Verify the install
 
-In DSH **Plugins → Experimental plugins → More → enable Custom Plugin Market**, then **Plugins → Discover → Index sources** and add:
+The Plugins page should list `Push Privacy Guard`; after a restart, **Settings → Privacy check** opens the settings page. `plugin.mounted` and `settings-web.registered` in the log mean the Host loaded it. The default log lives in the user-level state directory: `~/.dsh/push-privacy-guard/push-privacy-guard.log` (`$DSH_HOME` moves the root).
 
-```text
-https://raw.githubusercontent.com/lizhijie429/dsh-push-privacy-guard/main/market/index.json
-```
+### Migrating from the old install methods (read this if an update fails)
 
-Search for “Push Privacy Guard” and install. The index uses DSH market format 1 and has been validated with `@deepseek-ai/dsh-plugin-market-index`. The current `0.4.3` entry uses the npm source; `0.2.1` remains a git source for the historical release.
+Versions up to 0.4.4 documented two additional install methods: **Git source** and **absolute path**. If either was used:
 
-### Git source
+- the profile patch still carries an old `insert` row with `id: push-privacy-guard` (absolute path), composed after the bundle layer;
+- once the local directory is moved or deleted, or an npm update replaces the package directory, the `index.mjs` that row names no longer exists, so the update fails at the enable step and the rollback reinstall fails too;
+- a dependency installed from the Git source should be replaced by the npm package: `dsh plugin --profile <p> remove dsh-push-privacy-guard`, then `add dsh-push-privacy-guard`.
 
-```powershell
-dsh plugin --profile desktop add https://github.com/lizhijie429/dsh-push-privacy-guard
-```
+Fix: delete the whole absolute-path `- insert:` block (keep the configuration by converting it to a `- id: push-privacy-guard` + `config` override), then install or update from the Plugins page or npm. Self-check: the row's module name must be `dsh-push-privacy-guard`; if it shows `file:///...`, a stale row is still there.
 
-Use the same command with another `--profile` for other profiles. Restart DSH after installation so Host code and the client bundle load.
+**Data migration**: the old whitelist, repository markers and log live under `<plugin dir>/state/` and are **not** migrated automatically. If the files still exist, copy them to:
 
-### Absolute path (local development/offline)
+- `~/.dsh/push-privacy-guard/whitelist.json`
+- `~/.dsh/push-privacy-guard/repos.json`
+- `~/.dsh/push-privacy-guard/push-privacy-guard.log` (optional)
 
-Append to the profile's `cordis.patch.yml` (replace `<user>`):
+Otherwise the whitelist starts empty and sensitive items are asked about once more.
 
-```yaml
-- insert:
-    - id: push-privacy-guard
-      name: 'C:\Users\<user>\.dsh\plugins\dsh-push-privacy-guard\index.mjs'
-      config:
-        fullScanOnFirstPush: ask
-        whitelistOnApprove: true
-```
+### Local development (debug only, never written into a profile)
 
-The desktop client profile is `desktop`; its patch file is `%USERPROFILE%\.dsh\profiles\desktop\cordis.patch.yml`. `patchReload: live` reloads configuration on save, but code changes still require a DSH restart.
-
-### Verify the installation
-
-The **Plugins** page should show `Push Privacy Guard`; after a restart, open **Settings → Privacy Guard**. `plugin.mounted` and `settings-web.registered` in the log mean the Host loaded.
-
-For a local-path install, run this in the plugin directory:
-
-```powershell
-cd "$env:USERPROFILE\.dsh\plugins\dsh-push-privacy-guard"
-npm test
-Get-Content state\push-privacy-guard.log -Tail 20
-```
-
-CI runs `npm test` on `ubuntu-latest` / `windows-latest` (Node 22 / 24 / 26), including real-git integration cases.
+Use a one-off `--patch` pointing at the repository checkout, or add a `file:` dependency to a throwaway test profile. **Never** save an absolute-path row into a real profile's `cordis.patch.yml`; production installs come from npm.
 
 ## DSH compatibility
 
@@ -175,7 +162,7 @@ Typical approval: unapproved findings → the approval panel lists rule/masked/f
 
 1. In a temporary repository, `git add` a file containing a fake `sk-…`, then `git commit` → approval appears; approving commits and adds an entry to `whitelist.json`; committing the same content again does not ask.
 2. Use a different fake key → reject → the command is blocked.
-3. The first `git push` asks about the full scan; rejecting means only this push is checked and `state/repos.json` records the repository.
+3. The first `git push` asks about the full scan; rejecting means only this push is checked and `~/.dsh/push-privacy-guard/repos.json` records the repository.
 
 ## Configuration reference
 
@@ -185,7 +172,7 @@ Configuration is edited in the profile's `cordis.patch.yml` `config:` block or t
 
 | Scope | Storage | Applies to |
 | --- | --- | --- |
-| `global` | `state/whitelist.json` | every repository of the current user |
+| `global` | `~/.dsh/push-privacy-guard/whitelist.json` | every repository of the current user |
 | `project` | `.dsh/privacy-guard-whitelist.json` (configurable via `projectWhitelistFile`) | this repository only; **project overrides global**: `allowed:false` revokes global/session approvals |
 | `session` | process memory, keyed by session id | the current session only; cleared when DSH restarts or the plugin reloads |
 
@@ -203,7 +190,7 @@ Example project whitelist:
 }
 ```
 
-Identity = `sha256(rule id + matched value)` truncated to 16 hex chars: the same sensitive value only needs one approval across files and repositories. Whitelist files can be edited by hand and apply on the next check; a corrupt file is treated as empty and logged. Repository initialisation state lives in `state/repos.json`.
+Identity = `sha256(rule id + matched value)` truncated to 16 hex chars: the same sensitive value only needs one approval across files and repositories. Whitelist files can be edited by hand and apply on the next check; a corrupt file is treated as empty and logged. Repository initialisation state lives in `~/.dsh/push-privacy-guard/repos.json`.
 
 ### Configuration fields
 
@@ -224,9 +211,9 @@ Identity = `sha256(rule id + matched value)` truncated to 16 hex chars: the same
 | `disableRules` | `[]` | Built-in rule ids to disable |
 | `extraRules` | `[]` | Custom rules `{id,label,pattern,flags,severity,mask,capture}` |
 | `ignorePaths` | lock files/build output | Additional ignore globs |
-| `whitelistFile` | `state/whitelist.json` | Relative to the plugin directory, or absolute |
-| `repoStateFile` | `state/repos.json` | Repository initialisation state |
-| `logFile` | `state/push-privacy-guard.log` | Log file; rotated once at mount when >5 MB |
+| `whitelistFile` | `<state dir>/whitelist.json` | Global whitelist (default `~/.dsh/push-privacy-guard/whitelist.json`; `$DSH_HOME` moves the root); relative paths resolve against the state dir, absolute paths stay |
+| `repoStateFile` | `<state dir>/repos.json` | Repository initialisation state (default `~/.dsh/push-privacy-guard/repos.json`) |
+| `logFile` | `<state dir>/push-privacy-guard.log` | Log file (default `~/.dsh/push-privacy-guard/push-privacy-guard.log`); rotated once at mount when >5 MB |
 | `maxTotalBytes` | 20 MiB | Total byte cap per scan/diff |
 | `maxFileBytes` | 1 MiB | Per-file cap for full/untracked scans; skipped files mark the scan incomplete (approval required by default) |
 | `maxFiles` | 5000 | File-count cap for full scans |
@@ -265,7 +252,7 @@ The plugin talks to the user through these surfaces; all of them show masked val
 2. **`/privacy-guard` command**: user-only surface for inspecting `pending`, allowing/revoking, clearing, scanning and repository resets; it never becomes a model message.
 3. **`privacy_guard` tool**: lets the assistant perform allow/revoke from the conversation; writes require a second approval, which suits requests such as “allow the latest finding for this project”.
 4. **Graphical Settings page**: DSH client (Web GUI or desktop client) **Settings → Privacy Guard**. It shows runtime status, live-editable plugin configuration, recent blocked findings with one-click allow-to-global/project, and global/project whitelist tables (remove/clear). The project tab takes a repository path and manages its project file. The desktop client forwards requests to the local Host through the `dsh-app://app` protocol, so no separate browser is needed. In the Web GUI you can also open `http://<GUI host>/privacy-guard/settings`.
-5. **Manual file editing**: `state/whitelist.json` and project whitelist files may be edited by hand (masked/identity entries only) and apply immediately; project paths must stay inside the repository root.
+5. **Manual file editing**: `~/.dsh/push-privacy-guard/whitelist.json` and project whitelist files may be edited by hand (masked/identity entries only) and apply immediately; project paths must stay inside the repository root.
 
 The graphical settings page and API first pass the host's `connection.admit()` authentication (Host/Origin fence + signed browser/API cookie): unauthenticated requests get 401 and never receive the page or its operation token; once authenticated, a per-process token is still required before changing whitelists or configuration. Routes are registered only when the Host `webServer` binds loopback; the page never returns plaintext. Configuration saves go through the DSH `configEditor` into the profile and apply live for `volatile` fields. Session-scoped allow decisions still belong to a conversation because the settings page has no session context.
 
@@ -282,7 +269,7 @@ The graphical settings page and API first pass the host's `connection.admit()` a
 - **Messages reused by `git commit -C/-c/--fixup`** are not re-scanned at commit time (the push scan usually covers them; with `interceptPush:false` this is residual risk).
 - **The rule set is not omniscient**: high-entropy strings, custom internal formats and binary content may be missed; rules are configurable, and any regex approach can produce false positives and false negatives.
 - **The whitelist files are the trust boundary**: any principal that can write the global/project whitelist or call the approval service directly (a full-access model, another plugin, a configuration that points state at the workspace) can pre-seed entries and “self-authorise”. Keep state in the user directory and restrict write permissions. Project allow entries authored by the repository are trusted by default; set `trustProjectWhitelist:false` to ignore them.
-- **State file location**: `whitelistFile`, `repoStateFile` and `logFile` default to the plugin package directory. With an npm install that directory lives inside the profile's `node_modules`, so reinstalling or upgrading the package can wipe these files (whitelist, first-push records and logs). For long-term use, point all three at a stable user directory such as `~/.dsh/plugin-state/dsh-push-privacy-guard/`.
+- **State file location**: `whitelistFile`, `repoStateFile` and `logFile` default to the user-level state directory `~/.dsh/push-privacy-guard/` (`$DSH_HOME` moves the root) instead of the plugin package, so upgrading or reinstalling the npm package no longer wipes the whitelist, first-push records or logs. All three can still point at another stable directory; never point state at the workspace or the package directory.
 - **Session decisions are in-memory only**: they are lost when DSH restarts or the plugin reloads; when the host exposes no stable session id, session operations fail closed instead of sharing a bucket.
 - **Concurrent multi-process writes** are only serialised inside one process; running several DSH processes at once can overwrite each other's whitelist changes.
 - **The plugin does not clean repositories**: it only blocks/allows; it never deletes already-committed sensitive data or rewrites history.

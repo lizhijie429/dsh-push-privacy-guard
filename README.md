@@ -18,7 +18,7 @@ DSH（DeepSeek Harness）Host 插件：在 Agent 执行 `git commit`、`git push
 - **提交前检查**：扫描暂存区、`commit -a` / pathspec / `git add` 组合、未跟踪文件，以及 `-m` / `-F` / `--trailer` 提交信息。
 - **推送前检查**：只读计算真正上传范围（`git -C`、多/通配 refspec、`--force`、`--all`、`--mirror`、`--delete`、`gh repo sync`），逐个提交扫描，并检查待推送提交信息与 tag 消息。
 - **首次全仓扫描**：仓库第一次通过 DSH 推送时询问是否先扫描整个 `HEAD` 的已跟踪文件（`.gitignore` 天然排除）。
-- **三级白名单**：全局 `state/whitelist.json`、仓库内项目白名单 `.dsh/privacy-guard-whitelist.json`（项目级优先，可用 `allowed:false` 撤销）、仅当前会话的内存白名单。白名单只存掩码与 identity 哈希，不存明文。
+- **三级白名单**：全局 `~/.dsh/push-privacy-guard/whitelist.json`、仓库内项目白名单 `.dsh/privacy-guard-whitelist.json`（项目级优先，可用 `allowed:false` 撤销）、仅当前会话的内存白名单。白名单只存掩码与 identity 哈希，不存明文。
 - **四种管理通道**：DSH 审批面板、`/privacy-guard` 斜杠命令、对话内 `privacy_guard` 工具、Web/桌面客户端图形化设置页。
 - **失败关闭**：识别为 commit/push 后，扫描失败、超时、git 查询失败或无法获得授权都会阻止命令；无法定位仓库默认拒绝；插件初始化失败时也会注册最小兜底拒绝 commit/push（显式 `enabled:false` 除外）。
 - **原生 DSH 配置**：导出 Cordis `Config`（Schemastery），开关/模式/上限/路径为 `.volatile()`，在设置页修改后热生效；零运行时依赖（仅 `node:*`，Schemastery 按 MIT 内嵌在 `vendor/`）。
@@ -70,65 +70,52 @@ DSH（DeepSeek Harness）Host 插件：在 Agent 执行 `git commit`、`git push
 
 ## 安装方式
 
-### npm（已发布）
+> **唯一受支持的来源是 npm 包。** 插件包自带 `dsh.bundle.patch`（`cordis.patch.yml`，行 id `push-privacy-guard`），安装后不需要任何 profile patch；也不要再用绝对路径 `insert` 插件目录——那样会在之后安装 npm 包时留下同 id 的旧行、覆盖 bundle 行，更新会停在「启用插件」阶段（见「从旧版安装方式迁移」）。
 
-[dsh-push-privacy-guard](https://www.npmjs.com/package/dsh-push-privacy-guard) 已发布到 npm，当前版本 `0.4.3`：
+### 插件页 / 插件市场（推荐）
+
+- **桌面端**：**插件页 → 添加插件**，输入 `dsh-push-privacy-guard`；之后的升级用该行的「更新」。
+- **插件市场**：**插件 → 实验性插件 → 更多 → 启用「自定义插件市场」**，在 **插件 → 发现 → 索引源** 添加：
+
+  ```text
+  https://raw.githubusercontent.com/lizhijie429/dsh-push-privacy-guard/main/market/index.json
+  ```
+
+  搜索 “Push Privacy Guard” 安装。
+
+### CLI（web / headless / 自建 profile）
 
 ```powershell
-# 桌面客户端
-dsh plugin --profile desktop add dsh-push-privacy-guard
-# Web 客户端
 dsh plugin --profile web add dsh-push-privacy-guard
 ```
 
-需要锁定版本时改用 `dsh-push-privacy-guard@0.4.3`。`dsh plugin add` 只把包加入 profile 依赖；随后在 **插件** 页面启用 `Push Privacy Guard` bundle，必要时重启 DSH 使 Host 代码和客户端 bundle 生效。
-
-### 插件市场（推荐）
-
-DSH **插件 → 实验性插件 → 更多 → 启用「自定义插件市场」**，然后在 **插件 → 发现 → 索引源** 添加：
-
-```text
-https://raw.githubusercontent.com/lizhijie429/dsh-push-privacy-guard/main/market/index.json
-```
-
-搜索 “Push Privacy Guard” 安装。索引使用 DSH 市场格式 1，并已通过 `@deepseek-ai/dsh-plugin-market-index` 校验。当前版本 `0.4.3` 使用 npm 源（安装时从 npm 获取），`0.2.1` 保留 git 源供历史版本使用。
-
-### Git 源
-
-```powershell
-dsh plugin --profile desktop add https://github.com/lizhijie429/dsh-push-privacy-guard
-```
-
-`web` 等其他 profile 同理替换 `--profile`。安装后重启 DSH 使 Host 代码和客户端 bundle 生效。
-
-### 绝对路径（本地开发/离线）
-
-在 profile 的 `cordis.patch.yml` 追加（替换 `<user>`）：
-
-```yaml
-- insert:
-    - id: push-privacy-guard
-      name: 'C:\Users\<user>\.dsh\plugins\dsh-push-privacy-guard\index.mjs'
-      config:
-        fullScanOnFirstPush: ask
-        whitelistOnApprove: true
-```
-
-桌面客户端的 profile 为 `desktop`，patch 文件在 `%USERPROFILE%\.dsh\profiles\desktop\cordis.patch.yml`；`patchReload: live` 会在保存后热加载配置，但代码变更仍需重启 DSH。
+需要锁版本时用 `dsh-push-privacy-guard@<version>`。随后在插件页启用 `Push Privacy Guard` bundle，必要时重启 DSH 使 Host 代码和客户端 bundle 生效。
 
 ### 验证安装
 
-DSH 插件页应显示 `Push Privacy Guard`；重启后可从 **设置 → 隐私检查** 打开设置页。日志出现 `plugin.mounted`、`settings-web.registered` 说明 Host 已加载。
+DSH 插件页应显示 `Push Privacy Guard`；重启后可从 **设置 → 隐私检查** 打开设置页。日志出现 `plugin.mounted`、`settings-web.registered` 说明 Host 已加载。默认日志在用户级状态目录：`~/.dsh/push-privacy-guard/push-privacy-guard.log`（设置 `$DSH_HOME` 时随根目录变化）。
 
-本地路径安装时可在插件目录运行：
+### 从旧版安装方式迁移（更新失败时先看这里）
 
-```powershell
-cd "$env:USERPROFILE\.dsh\plugins\dsh-push-privacy-guard"
-npm test
-Get-Content state\push-privacy-guard.log -Tail 20
-```
+0.4.4 及更早的文档提供过 **Git 源** 和 **绝对路径** 两种安装方式。如果这样装过：
 
-CI 在 `ubuntu-latest` / `windows-latest`（Node 22 / 24 / 26）上执行 `npm test`，包含真实 git 集成用例。
+- profile patch 里会残留一条 `id: push-privacy-guard` 的旧 `insert` 行（绝对路径），合成时排在 bundle 层之后；
+- 本地目录被移动/删除，或 npm 更新替换了包目录后，该行指向的 `index.mjs` 不存在，更新会在「启用插件」阶段失败并回滚，回滚重装也会失败；
+- 从 Git 源装成的依赖应改为 npm 包：先 `dsh plugin --profile <p> remove dsh-push-privacy-guard`，再 `add dsh-push-privacy-guard`。
+
+处理：删除绝对路径的 `- insert:` 整段（要保留配置就改成 `- id: push-privacy-guard` + `config` 覆盖），再从插件页或 npm 安装/更新。自查：插件列表里该行的模块名应为 `dsh-push-privacy-guard`，出现 `file:///...` 就是还有残留。
+
+**数据迁移**：旧版的白名单、仓库初始化状态和日志在「插件目录/state/」下，不会自动迁移。文件还在时请复制到：
+
+- `~/.dsh/push-privacy-guard/whitelist.json`
+- `~/.dsh/push-privacy-guard/repos.json`
+- `~/.dsh/push-privacy-guard/push-privacy-guard.log`（可选）
+
+否则白名单会清空，之后遇到敏感内容会重新询问一次。
+
+### 本地开发（仅调试，不要写进 profile）
+
+用一次性的 `--patch` 指向仓库检出，或临时把 `file:` 依赖加进一次性的测试 profile；**不要**把绝对路径行保存到任何 profile 的 `cordis.patch.yml`。正式使用一律从 npm 安装。
 
 ## DSH 兼容性
 
@@ -175,7 +162,7 @@ CI 在 `ubuntu-latest` / `windows-latest`（Node 22 / 24 / 26）上执行 `npm t
 
 1. 临时仓库 `git add` 包含假 `sk-…` 的文件 → `git commit` 弹审批；批准后提交成功，`whitelist.json` 增加条目；再次提交同类内容不再询问。
 2. 换一个新假密钥 → 拒绝 → 命令被阻止。
-3. 首次 `git push` → 弹「是否全仓扫描」；拒绝后只检查本次推送，`state/repos.json` 记录该仓库。
+3. 首次 `git push` → 弹「是否全仓扫描」；拒绝后只检查本次推送，`~/.dsh/push-privacy-guard/repos.json` 记录该仓库。
 
 ## 配置参考
 
@@ -185,7 +172,7 @@ CI 在 `ubuntu-latest` / `windows-latest`（Node 22 / 24 / 26）上执行 `npm t
 
 | 作用域 | 存储位置 | 生效范围 |
 | --- | --- | --- |
-| `global` | `state/whitelist.json` | 当前用户所有仓库 |
+| `global` | `~/.dsh/push-privacy-guard/whitelist.json` | 当前用户所有仓库 |
 | `project` | 仓库内 `.dsh/privacy-guard-whitelist.json`（`projectWhitelistFile` 可改） | 仅该仓库；**项目级优先**：项目条目 `allowed:false` 撤销全局/会话授权 |
 | `session` | 进程内存（按 session id） | 仅当前会话；DSH 重启/插件重载后失效 |
 
@@ -203,7 +190,7 @@ CI 在 `ubuntu-latest` / `windows-latest`（Node 22 / 24 / 26）上执行 `npm t
 }
 ```
 
-身份 = `sha256(规则 id + 命中值)` 截断 16 位；同一敏感值跨文件/仓库只需授权一次。白名单文件可手改，下一次检查立即生效；损坏文件按空白名单处理并写日志。仓库初始化状态在 `state/repos.json`。
+身份 = `sha256(规则 id + 命中值)` 截断 16 位；同一敏感值跨文件/仓库只需授权一次。白名单文件可手改，下一次检查立即生效；损坏文件按空白名单处理并写日志。仓库初始化状态在 `~/.dsh/push-privacy-guard/repos.json`。
 
 ### 配置字段
 
@@ -224,9 +211,9 @@ CI 在 `ubuntu-latest` / `windows-latest`（Node 22 / 24 / 26）上执行 `npm t
 | `disableRules` | `[]` | 禁用的内置规则 id |
 | `extraRules` | `[]` | 自定义规则 `{id,label,pattern,flags,severity,mask,capture}` |
 | `ignorePaths` | lock 文件/构建产物 | 追加忽略 glob |
-| `whitelistFile` | `state/whitelist.json` | 相对插件目录或绝对路径 |
-| `repoStateFile` | `state/repos.json` | 仓库初始化状态 |
-| `logFile` | `state/push-privacy-guard.log` | 日志；挂载时 >5MB 轮转一次 |
+| `whitelistFile` | `<状态目录>/whitelist.json` | 全局白名单（默认 `~/.dsh/push-privacy-guard/whitelist.json`，设置 `$DSH_HOME` 时随根目录变化）；相对路径按状态目录解析，也可写绝对路径 |
+| `repoStateFile` | `<状态目录>/repos.json` | 仓库初始化状态（默认 `~/.dsh/push-privacy-guard/repos.json`） |
+| `logFile` | `<状态目录>/push-privacy-guard.log` | 日志；挂载时 >5MB 轮转一次 |
 | `maxTotalBytes` | 20 MiB | 单次扫描/ diff 总字节上限 |
 | `maxFileBytes` | 1 MiB | 全仓/未跟踪单文件上限；跳过会标记不完整（默认需审批） |
 | `maxFiles` | 5000 | 全仓扫描文件数上限 |
@@ -265,7 +252,7 @@ CI 在 `ubuntu-latest` / `windows-latest`（Node 22 / 24 / 26）上执行 `npm t
 2. **`/privacy-guard` 命令**：用户专属，适合快速查看 `pending`、放行/撤销、清空、扫描与仓库初始化管理；命令不产生模型消息。
 3. **`privacy_guard` 工具**：在对话中让助手完成放行/撤销；写操作强制二次审批，适合“把最近这条放行到本项目”的自然语言流程。
 4. **图形化设置页**：DSH 客户端（Web GUI / 桌面客户端）**设置 → 隐私检查**。页面提供服务状态、可热更新的插件配置、最近拦截一键放行、全局/项目白名单增删清空；项目页输入仓库路径后管理项目文件。桌面客户端通过 `dsh-app://app` 协议把请求转发到本地 Host，无需另开浏览器。Web GUI 也可直接访问 `http://<GUI 地址>/privacy-guard/settings`。
-5. **手动编辑文件**：`state/whitelist.json`、项目白名单文件可手工维护（只支持掩码/identity），修改后立即生效；项目路径必须位于仓库根内。
+5. **手动编辑文件**：`~/.dsh/push-privacy-guard/whitelist.json`、项目白名单文件可手工维护（只支持掩码/identity），修改后立即生效；项目路径必须位于仓库根内。
 
 图形化设置页与 API 都会先经过宿主 `connection.admit()` 认证（Host/Origin 栅栏 + 签名浏览器/API cookie）：未认证请求直接返回 401，不会拿到页面或操作 token；认证通过后页面内还要求每进程随机 token 才可修改白名单/配置。路由仅当 Host `webServer` 绑定回环地址时注册；页面不返回明文。配置保存经 DSH `configEditor` 写入 profile，`volatile` 字段热生效；会话级放行因页面无会话上下文，仍在命令/对话中完成。
 
@@ -282,7 +269,7 @@ CI 在 `ubuntu-latest` / `windows-latest`（Node 22 / 24 / 26）上执行 `npm t
 - **`git commit -C/-c/--fixup` 复用的旧提交信息**在 commit 阶段不重扫（push 通常兜底；`interceptPush:false` 时属残余风险）。
 - **规则库不是万能**：高熵字符串、自定义内部格式、二进制内容可能漏报；规则可配置，但任何正则方案都存在误报/漏报。
 - **白名单文件是信任边界**：能写全局/项目白名单文件或直接调用审批服务的主体（Full access 模型、其他插件、把 state 指到 workspace 的配置）可以预置条目实现“自我授权”；请把 state 放在用户目录并限制写权限。项目白名单默认信任仓库自带的 `allowed:true` 条目，可用 `trustProjectWhitelist:false` 忽略。
-- **状态文件位置**：`whitelistFile`、`repoStateFile`、`logFile` 默认相对插件包目录；通过 npm 安装时该目录位于 profile 的 `node_modules` 内，重新安装或升级包可能清空这些文件（白名单、首推记录和日志会丢失）。长期使用时请把三者配置到稳定的用户目录，例如 `~/.dsh/plugin-state/dsh-push-privacy-guard/`。
+- **状态文件位置**：`whitelistFile`、`repoStateFile`、`logFile` 默认位于用户级状态目录 `~/.dsh/push-privacy-guard/`（设置 `$DSH_HOME` 时随根目录变化），不再放在插件包内，因此升级/重装 npm 包不会清空白名单、首推记录和日志。三者仍可显式指向其他稳定目录；不要把 state 指到 workspace 或插件包目录。
 - **会话级放行仅内存**：DSH 重启/插件重载后失效；宿主无法提供稳定 session id 时会话操作失败关闭，不会退回共享桶。
 - **多进程并发写白名单**：全局/项目白名单只在单进程内串行；同时运行多个 DSH 进程可能相互覆盖。
 - **不清理仓库**：插件只负责阻止/放行，不会删除已提交的敏感信息或改写历史。
