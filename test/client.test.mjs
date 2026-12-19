@@ -74,13 +74,24 @@ test('the client registers exactly one in-app settings section', () => {
   assert.equal(entry.options.name, 'settings.section')
   assert.equal(entry.options.id, 'push-privacy-guard')
   assert.equal(entry.options.order, 200)
-  assert.equal(entry.options.label(), 'title')
+  assert.equal(entry.options.label(), 'label')
   // Inserting a host-served page would land here again; the UI guidelines
   // require a React slot component instead.
   assert.doesNotMatch(SOURCE, /<iframe/)
   assert.doesNotMatch(SOURCE, /'iframe'/)
   assert.equal(dictionaries.length, 1)
   assert.equal(dictionaries[0].ns, 'settings.push-privacy-guard')
+})
+
+test('the settings navigation keeps the restored plugin name', () => {
+  const { exports } = mount()
+  // 0.5.0 rebuilt the page and used the long page heading as the navigation
+  // label; the section is the plugin name users and the docs know as 隐私检查.
+  assert.equal(exports.__settings.zh.label, '隐私检查')
+  assert.equal(exports.__settings.en.label, 'Privacy Guard')
+  // The heading inside the page keeps the descriptive copy.
+  assert.equal(exports.__settings.zh.title, '提交推送隐私检查')
+  assert.equal(exports.__settings.en.title, 'Commit & push privacy check')
 })
 
 test('the page renders its hero and loading state without a DOM', () => {

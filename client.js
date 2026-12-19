@@ -37,6 +37,10 @@ window.__ModuleLoader__.load({
     const GROUPS = ['basic', 'policy', 'project', 'limits']
 
     const zh = {
+      // Settings → navigation label. Keep this the plugin's display name: the
+      // page heading below is longer, but the sidebar entry is what the docs
+      // call 「隐私检查」 and what users look for.
+      label: '隐私检查',
       title: '提交推送隐私检查',
       subtitle: 'Push Privacy Guard · 全局 / 项目 / 会话放行与插件配置',
       loading: '加载中…',
@@ -138,6 +142,8 @@ window.__ModuleLoader__.load({
     }
 
     const en = {
+      // Settings → navigation label; see the note in the Chinese dictionary.
+      label: 'Privacy Guard',
       title: 'Commit & push privacy check',
       subtitle: 'Push Privacy Guard · global, project and session approvals plus plugin configuration',
       loading: 'Loading…',
@@ -1115,7 +1121,7 @@ window.__ModuleLoader__.load({
                 name: 'settings.section',
                 id: 'push-privacy-guard',
                 order: 200,
-                label: () => t('title'),
+                label: () => t('label'),
               },
               () => h(SettingsPage, { t }),
             ),
