@@ -88,6 +88,10 @@ test('deny reasons are actionable and never contain matched values', () => {
   const persistent = buildDenyReason({ action: 'push', outcome: 'persistent-shell' })
   assert.match(persistent, /persistent terminal/)
   assert.match(persistent, /persistentShellCommits=allow/)
+  const incomplete = buildDenyReason({ action: 'commit', outcome: 'rejected', count: 0, incomplete: true })
+  assert.match(incomplete, /could not cover the content/)
+  assert.match(incomplete, /skip|approve the incomplete scan/)
+  assert.ok(!incomplete.includes('0 unapproved'), 'an incomplete scan must not claim zero findings')
 })
 
 test('describeNotes maps known and unknown notes', () => {
@@ -95,6 +99,8 @@ test('describeNotes maps known and unknown notes', () => {
   assert.match(describeNotes(['files-skipped:2'], 'zh'), /2 个/)
   assert.equal(describeNotes([], 'zh'), '')
   assert.equal(describeNotes(['custom-note'], 'en'), 'custom-note')
+  assert.match(describeNotes(['worktree-written-in-command'], 'zh'), /扫描时这些内容尚不存在/)
+  assert.match(describeNotes(['worktree-written-in-command'], 'en'), /not on disk during the scan/)
 })
 
 test('command report rendering uses masked data only', () => {

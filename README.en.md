@@ -128,23 +128,31 @@ npm test
 Get-Content state\push-privacy-guard.log -Tail 20
 ```
 
-CI runs `npm test` on `ubuntu-latest` / `windows-latest` (Node 22 / 24), including real-git integration cases.
+CI runs `npm test` on `ubuntu-latest` / `windows-latest` (Node 22 / 24 / 26), including real-git integration cases.
 
 ## DSH compatibility
 
 | DSH version | Status | Notes |
 | --- | --- | --- |
+| `0.3.0-rc.4` | Verified | Current release; loaded in a real desktop profile (Electron's Node 24.22.3) with `tools/pre-execute`, the `/privacy-guard` command, the `privacy_guard` tool, the settings routes and the `settings.section` client entry all active; full test suite passes |
+| `0.3.0-rc.1` | Verified | Checked `tools/pre-execute`, `PreToolDecision`, `ToolExecution`, approval, commands, `WebRoute.handler`/`Peer`, `workingDirectory.get`, `loader/volatile-update` and `settings.section`; the four rc.1→rc.4 upgrade guides only cover CUA and the Chat preset, none of which this plugin touches |
 | `0.2.2-rc.1` – `0.2.2-rc.5` | Verified | Current stable; loaded in a real desktop profile, full test suite passes |
-| `0.2.3-alpha.3` | Static compatibility review | Checked against the DSH 0.2.3 upgrade guides; not run inside a real alpha process |
+| `0.2.3-alpha.3` / `0.2.3-alpha.4` | Static compatibility review | Checked against the 0.2.3 upgrade guides and the unpacked package sources (tool registration, `WebRoute.auth`, approval, commands, client manifest, settings slots); not run inside a real alpha process |
+
+`engines.dsh` declares `>=0.2.2-rc.1 <0.4.0-0`: DSH evaluates it with `semver.satisfies(..., { includePrerelease: true })`, so the range accepts `0.2.2-rc.1` through the whole `0.3.x` line (`0.3.0-rc.1`, the `0.3.0` release and later patches) and refuses an unverified `0.4.0-rc.1`. The earlier `<0.3.0` cap also rejected the `0.3.0` release itself.
 
 Compatibility notes:
 
-- **Node**: DSH 0.2.3+ requires `^24.22.3 || >=26.13.1`; the plugin code itself requires Node `>=20.11` and runs inside DSH's bundled runtime.
+- **Node**: DSH 0.2.3+ (0.3.0 included) requires `^24.22.3 || >=26.13.1`; the plugin code itself requires Node `>=20.11` and runs inside DSH's bundled runtime (measured `node 24.22.3` on Desktop).
 - **Tool registry**: uses `ctx.tools.register(tool)`; does not use the removed `register(tool, { when })` API.
 - **Bundle row**: the `cordis.patch.yml` row uses the package's own name and does not depend on the 0.2.3-alpha.2 profile package-override change.
 - **Client**: React 19 compatible (only `React.createElement`); `useTheme`, responsive and document standard props are injected by the host, and the plugin never constructs them.
-- **WebServer**: settings page and API routes declare `auth: 'required'` explicitly and still use `connection.admit()`.
-- **Schemastery**: vendored `3.18.5` works with the 0.2.2 stable host `3.19.0`; 0.2.3 alpha uses `3.20.0-alpha.2`, whose `volatile` API matches on static comparison.
+- **Denial decision**: a block returns `PreToolDecision` as `{ kind: 'deny', reason, info }`, where `info` is `PrivacyGuardError` / `PRIVACY_GUARD_BLOCKED`, so the host records a stable error identity in `tool/result` and the session log; older hosts read only `kind` and `reason` and ignore `info`.
+- **Approval**: calls `ctx.approval.request({ agent, toolName, callId, reason, displayReason, signal })`; `displayReason` uses the host's `{ en, zh, ... }` localization shape while `reason` stays the audit text, and neither carries the raw matched value. Approvals are only requested during `tools/pre-execute`, where the session always has an open turn, satisfying the 0.3.0 open-turn requirement.
+- **WebServer**: a 0.3.0 `WebRoute.handler` additionally receives the `Peer` WebServer already admitted; the settings page and API trust that `Peer` instead of verifying credentials twice. 0.2.x passes no `Peer`, and there `connection.admit()` inside the handlers performs the Host/Origin fence and browser-credential check. Both paths fail closed: with neither a `Peer` nor a connection service, no page or data is served.
+- **Loopback classification**: the settings routes register only when `webServer.host` is loopback, using the same rule as the host's `isLoopbackHost()` — `127.0.0.0/8`, `::1` (including `0:0:0:0:0:0:0:1` and `::0.0.0.1` spellings) and IPv4-mapped forms such as `::ffff:127.0.0.1`, with an optional `%zone`. Non-loopback binds such as `0.0.0.0` and `::` are skipped.
+- **Commands**: `ctx.commands.register({ name, description, input, handler })` returns `{ kind: 'success' | 'error', text }` from `handler`, matching the 0.3.0 `CommandResult`.
+- **Schemastery**: the vendored `3.18.5` implements `~standard`, so 0.3.0's `Config.listConfigs` projects the schema into a complete form (`status: "schema"`, no `limitations`); volatile fields keep using `loader/volatile-update` for live edits.
 
 ## Blocking & approval scenarios
 
@@ -153,6 +161,7 @@ The plugin asks the DSH approval panel for a decision, or blocks the command, in
 | Scenario | Behaviour |
 | --- | --- |
 | `git commit` | Scans the index; when the same command first runs `git add`, the commit has a pathspec / `-i` / `--include`, or `commit -a` is used, it also scans working-tree changes and untracked files; messages from `-m` / `-F` / `--trailer` are checked too. |
+| Write-then-commit in one call | A commit that follows `Set-Content` / `echo >` / `Out-File` / `cp` / `npm` / `node` / `git checkout` — any step that creates or restores files — is treated as an incomplete scan and asks for approval, because that content does not exist on disk yet when the guard scans. |
 | `git push` | Computes the actual range of commits/objects, scans per-commit diffs, messages and tag-object messages; supports remotes, multiple/wildcard refspecs, `--force`, `--all`, `--mirror`, `--delete`. |
 | `gh repo sync` | Scans like a push when a local repository exists; without a local repository there is nothing to scan, so it passes. |
 | First push | Asks once whether to scan the whole repository first; approving adds a `--full-tree` scan of all tracked files in `HEAD`. |
@@ -265,6 +274,7 @@ The graphical settings page and API first pass the host's `connection.admit()` a
 - **Operations outside DSH are not covered**: manual terminal pushes, `git push` inside scripts, and pushes from other machines bypass the plugin.
 - **Only content about to enter git is checked**: unstaged/untracked files that will not be committed are not scanned; the push range is estimated from local git data without network access.
 - **Command parsing is shallow**: only one level of `bash -c` / `pwsh -Command` is parsed; variable concatenation, aliases, and indirect execution such as `node deploy.mjs` are not recognised.
+- **A write followed by a commit in the same call can only fail closed**: the check runs before the shell does, so files created by `Set-Content`, `node build.mjs`, `git checkout`, and similar steps do not exist yet while the scan runs. The plugin therefore treats such a commit as an incomplete scan and asks for approval (`requireApprovalOnIncompleteScan: true`). To get a real scan, split it into two calls: write the files first, then commit in a separate call. Writers placed after the commit do not affect it.
 - **Persistent terminals are denied by default**: the real cwd of `terminal_send` is not observable; set `persistentShellCommits: allow` if needed (at your own risk) or use one-shot tools with `workdir`.
 - **Unresolvable repositories are denied by default**: `cd $repo`, `GIT_DIR`, non-repository directories; use `git -C <absolute path>` / `workdir`, or set `unresolvedRepo: allow`.
 - **force push / mirror**: multiple and wildcard refspecs plus tag objects are covered; remote history overwritten by a force push and remote refs deleted by `--mirror` are not re-scanned.
@@ -276,7 +286,7 @@ The graphical settings page and API first pass the host's `connection.admit()` a
 - **Session decisions are in-memory only**: they are lost when DSH restarts or the plugin reloads; when the host exposes no stable session id, session operations fail closed instead of sharing a bucket.
 - **Concurrent multi-process writes** are only serialised inside one process; running several DSH processes at once can overwrite each other's whitelist changes.
 - **The plugin does not clean repositories**: it only blocks/allows; it never deletes already-committed sensitive data or rewrites history.
-- **Graphical settings page**: registered only when Host `webServer` binds loopback (non-loopback binds are skipped to avoid LAN exposure). The page and API first require host `connection.admit()` authentication; unauthenticated requests get 401 and never receive the operation token. The desktop client relies on `dsh-app://app` forwarding; if the client bundle is not loaded, restart DSH or use commands/conversation.
+- **Graphical settings page**: registered only when Host `webServer` binds loopback (`127.0.0.0/8`, `::1`, and mapped forms such as `::ffff:127.0.0.1`; non-loopback binds are skipped to avoid LAN exposure). The page and API trust the `Peer` WebServer already admitted on 0.3.0+ instead of verifying credentials twice, and fall back to host `connection.admit()` on older releases; unauthenticated requests get 401 and never receive the operation token. The desktop client relies on `dsh-app://app` forwarding; if the client bundle is not loaded, restart DSH or use commands/conversation.
 - **i18n and tests**: command/tool replies are currently hard-coded Chinese and do not use the DSH locale; CI covers Node unit/integration tests but not automated approval-UI validation inside a real DSH process. Vendored Schemastery is 3.18.5 while the host is 3.19.0.
 
 ## Community & marketplaces

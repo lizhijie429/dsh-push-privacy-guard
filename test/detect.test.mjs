@@ -104,6 +104,31 @@ test('marks commits that follow an index mutation in the same command', () => {
   assert.equal(otherRepo.mutation.indexMutated, true)
 })
 
+test('flags commits whose content an earlier command in the same call may create', () => {
+  // The guard scans before the shell runs, so a file written by an earlier
+  // segment does not exist yet and the scan cannot prove the commit is clean.
+  const written = detect(
+    "Set-Content -LiteralPath 'C:\\repo\\config.ts' -Value 'sk-test'\ngit add config.ts\ngit commit -m x",
+  )[0]
+  assert.equal(written.worktreeMutated, true)
+
+  assert.equal(detect('echo hi > a.txt\ngit commit -m x')[0].worktreeMutated, true)
+  assert.equal(detect('Write-Host hi >> a.txt; git commit -m x')[0].worktreeMutated, true)
+  assert.equal(detect('Out-File -FilePath a.txt; git commit -m x')[0].worktreeMutated, true)
+  assert.equal(detect('curl -o a.ts https://example.test/a.ts; git commit -m x')[0].worktreeMutated, true)
+  assert.equal(detect('node build.mjs; git commit -m x')[0].worktreeMutated, true)
+  assert.equal(detect('git checkout -b feat; git commit -m x')[0].worktreeMutated, true)
+  assert.equal(detect('git restore a.ts; git commit -m x')[0].worktreeMutated, true)
+
+  // A plain staging command is already covered by the untracked/worktree scan.
+  assert.equal(detect('git add a.ts; git commit -m x')[0].worktreeMutated, undefined)
+  // Read-only tooling must not turn every commit into an approval prompt.
+  assert.equal(detect('git status; git commit -m x')[0].worktreeMutated, undefined)
+  assert.equal(detect('git log --oneline -5; git commit -m x')[0].worktreeMutated, undefined)
+  // A writer after the commit cannot affect the content the commit records.
+  assert.equal(detect('git commit -m x; Set-Content a.txt hi')[0].worktreeMutated, undefined)
+})
+
 test('parses commit pathspecs and -i/--include paths', () => {
   const pathspec = detect('git commit a.ts b.ts -m x')[0]
   assert.deepEqual(pathspec.pathspecs, ['a.ts', 'b.ts'])

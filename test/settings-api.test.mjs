@@ -67,7 +67,7 @@ function makeCtx(edits = [], { authenticated = true } = {}) {
   }
 }
 
-function invoke(handler, { method = 'GET', url = '/privacy-guard/api', headers = {}, body = undefined } = {}) {
+function invoke(handler, { method = 'GET', url = '/privacy-guard/api', headers = {}, body = undefined } = {}, peer = undefined) {
   return new Promise((resolve, reject) => {
     const req = new EventEmitter()
     req.method = method
@@ -92,7 +92,7 @@ function invoke(handler, { method = 'GET', url = '/privacy-guard/api', headers =
         resolve({ status, headers: responseHeaders, body: payload, json: parsed })
       },
     }
-    Promise.resolve(handler(req, res)).catch(reject)
+    Promise.resolve(handler(req, res, peer)).catch(reject)
     setImmediate(() => {
       if (body !== undefined) req.emit('data', Buffer.from(JSON.stringify(body)))
       req.emit('end')
@@ -233,6 +233,24 @@ test('buildStatus does not require a repository and reports config warnings', as
   assert.equal(status.repoState.error, '未填写仓库路径')
   assert.equal(status.config.approvalScope, 'global')
 })
+test('the package ships display metadata with resolvable detail documents', async () => {
+  const root = new URL('../', import.meta.url)
+  const manifest = JSON.parse(fs.readFileSync(new URL('package.json', root), 'utf8'))
+  assert.ok(manifest.files.includes('docs'), 'docs must be packaged')
+  for (const name of ['en', 'zh']) {
+    const locale = JSON.parse(fs.readFileSync(new URL(`locale/${name}.json`, root), 'utf8'))
+    assert.equal(typeof locale.meta.title, 'string')
+    assert.equal(typeof locale.meta.description, 'string')
+    const detail = locale.meta.detail
+    assert.match(detail, /^docs\/[A-Za-z0-9._-]+\.md$/, `${name} meta.detail must be a packaged markdown path`)
+    const markdown = fs.readFileSync(new URL(detail, root), 'utf8')
+    const images = markdown.split(/\r?\n/).filter(line => line.trim() !== '')
+    assert.equal(images.length, 1, `${detail} must contain exactly one image line`)
+    assert.match(images[0], /^!\[[^\]]+\]\([A-Za-z0-9._-]+\.svg\)$/)
+    const image = new URL(images[0].slice(images[0].lastIndexOf('(') + 1, -1), new URL(detail, root))
+    assert.ok(fs.existsSync(image), `${image.pathname} must exist`)
+  }
+})
 test('the package ships a web settings section client bundle', async () => {
   const manifest = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
   assert.equal(manifest.exports['./client'], './client.js')
@@ -244,6 +262,36 @@ test('the package ships a web settings section client bundle', async () => {
   assert.match(client, /__ModuleLoader__\.load/)
   assert.match(client, /settings\.section/)
   assert.match(client, /privacy-guard\/settings/)
+})
+test('loopback classification accepts 127/8, ::1 and IPv4-mapped forms', async () => {
+  const { isLoopbackHost } = await import('../lib/settings-api.mjs')
+  const loopback = [
+    '127.0.0.1',
+    '127.1.2.3',
+    '127.0.0.1%lo',
+    '[::1]',
+    '::1',
+    '0:0:0:0:0:0:0:1',
+    '::1%lo',
+    '::ffff:127.0.0.1',
+    '::FFFF:7F00:1',
+    '::0.0.0.1',
+    'localhost',
+  ]
+  for (const host of loopback) assert.equal(isLoopbackHost(host), true, `${host} must classify as loopback`)
+  const remote = [
+    '',
+    '0.0.0.0',
+    '::',
+    '::2',
+    '::127.0.0.1',
+    '::ffff:192.168.1.1',
+    '192.168.1.10',
+    '10.0.0.1',
+    'example.com',
+    'fe80::1%eth0',
+  ]
+  for (const host of remote) assert.equal(isLoopbackHost(host), false, `${host} must not classify as loopback`)
 })
 test('routes register only on a loopback web server', async () => {
   const routes = []
@@ -270,6 +318,9 @@ test('routes register only on a loopback web server', async () => {
   assert.deepEqual(routes.map(route => route.path).sort(), ['/privacy-guard/api', '/privacy-guard/settings'])
   assert.ok(routes.every(route => route.auth === 'required'), 'settings routes must require Host authentication')
   routes.length = 0
+  registerSettingsWeb(makeCtx('::ffff:127.0.0.1'), { config, rules: [], log: () => {} })
+  assert.deepEqual(routes.map(route => route.path).sort(), ['/privacy-guard/api', '/privacy-guard/settings'])
+  routes.length = 0
   registerSettingsWeb(makeCtx('0.0.0.0'), { config, rules: [], log: () => {} })
   assert.equal(routes.length, 0)
 })
@@ -289,4 +340,40 @@ test('the settings page and API reject requests that lack Host connection authen
   noConnection.get = name => (name === 'webServer' ? { protocol: 'http:' } : undefined)
   const noConnectionApi = createApiHandler({ ctx: noConnection, config, rules: [], token: AUTH })
   assert.equal((await invoke(noConnectionApi, { headers: { 'x-privacy-guard-token': AUTH } })).status, 401)
+})
+
+test('the settings routes trust the Peer the web server already admitted', async () => {
+  const config = makeConfig()
+  const peer = { principal: { kind: 'owner' } }
+  // A host that passes a Peer needs no connection service: DSH 0.3 verified the
+  // credential before invoking the route handler.
+  const ctx = { get: () => undefined }
+  const api = createApiHandler({ ctx, config, rules: [], token: AUTH })
+
+  const withoutToken = await invoke(api, {}, peer)
+  assert.equal(withoutToken.status, 403, 'the per-process page token still gates reads')
+
+  const crossOrigin = await invoke(
+    api,
+    { headers: { 'x-privacy-guard-token': AUTH, origin: 'https://evil.example', host: '127.0.0.1:1234' } },
+    peer,
+  )
+  assert.equal(crossOrigin.status, 403, 'a cross-origin caller is still refused')
+
+  const ok = await invoke(api, { headers: { 'x-privacy-guard-token': AUTH } }, peer)
+  assert.equal(ok.status, 200)
+  assert.equal(ok.json.ok, true)
+
+  // A trailing argument that is not a Peer must not authorize anything.
+  const notAPeer = await invoke(api, { headers: { 'x-privacy-guard-token': AUTH } }, () => {})
+  assert.equal(notAPeer.status, 401)
+
+  const page = createPageHandler({ ctx, token: AUTH, config })
+  const rendered = await invoke(page, { url: '/privacy-guard/settings' }, peer)
+  assert.equal(rendered.status, 200)
+  assert.match(rendered.body, new RegExp(AUTH))
+
+  // Without a Peer the older fallback still fails closed.
+  const fallback = await invoke(api, { headers: { 'x-privacy-guard-token': AUTH } })
+  assert.equal(fallback.status, 401)
 })

@@ -201,6 +201,40 @@ test('rejected commit is denied and nothing is whitelisted', async () => {
   assert.equal(loadWhitelist(config.whitelistFile).entries.length, 0)
 })
 
+test('every denial carries the structured privacy error identity', async () => {
+  const expected = { name: 'PrivacyGuardError', code: 'PRIVACY_GUARD_BLOCKED' }
+  const config = makeConfig()
+
+  const rejected = makeCtx({ outcomes: ['rejected'] })
+  const commit = makeGuard({
+    ctx: rejected.ctx,
+    config,
+    runner: commitRunner({ diff: patchFor('a.ts', 1, [`token = "${SECRET}"`]) }),
+  }).guard
+  const denied = await commit.handler(execFor('git commit -m "x"'), async () => ({ kind: 'allow' }))
+  assert.equal(denied.kind, 'deny')
+  assert.deepEqual(denied.info, expected, 'an unapproved finding must be a PrivacyGuardError')
+
+  const terminal = makeGuard({ ctx: makeCtx().ctx, config, runner: pushRunner({ diff: '' }) }).guard
+  const shellDenied = await terminal.handler(
+    {
+      name: 'terminal_send',
+      callId: 'call-2',
+      agent: { session: { id: 'guard-session', header: { cwd: 'D:/repo' } } },
+      signal: new AbortController().signal,
+      arguments: { text: 'git push origin main' },
+    },
+    async () => ({ kind: 'allow' }),
+  )
+  assert.equal(shellDenied.kind, 'deny')
+  assert.deepEqual(shellDenied.info, expected, 'a persistent-terminal push must be a PrivacyGuardError')
+
+  const fallback = createFallbackGuard({ ctx: makeCtx().ctx })
+  const fallbackDenied = await fallback(execFor('git push origin main'), async () => ({ kind: 'allow' }))
+  assert.equal(fallbackDenied.kind, 'deny')
+  assert.deepEqual(fallbackDenied.info, expected, 'the fail-closed fallback must use the same identity')
+})
+
 test('already-whitelisted content does not trigger an approval', async () => {
   const config = makeConfig()
   await addApproved(config.whitelistFile, [
@@ -413,6 +447,34 @@ test('commit after an in-command git add is still scanned and denied', async () 
   assert.equal(decision.kind, 'deny')
   assert.match(decision.reason, /did not authorize/)
   assert.equal(requests.length, 1)
+})
+
+test('a commit preceded by a file writer in the same call asks instead of allowing', async () => {
+  // Regression: the guard scans before the shell runs, so content created by an
+  // earlier segment is absent from disk — a clean scan must not be trusted.
+  const config = makeConfig()
+  const { ctx, requests } = makeCtx({ outcomes: ['rejected'] })
+  const { guard, logLines } = makeGuard({
+    ctx,
+    config,
+    runner: commitRunner({ diff: '' }),
+  })
+  let nextCalled = 0
+  const command = [
+    "Set-Content -LiteralPath 'D:/repo/config.ts' -Value 'sk-A1b2C3d4E5f6G7h8I9j0K1l2'",
+    'git add config.ts',
+    'git commit -m "feat: config"',
+  ].join('\n')
+  const decision = await guard.handler(execFor(command), async () => {
+    nextCalled += 1
+    return { kind: 'allow' }
+  })
+  assert.equal(nextCalled, 0)
+  assert.equal(decision.kind, 'deny')
+  assert.equal(requests.length, 1)
+  assert.match(requests[0].displayReason.en, /incomplete/i)
+  assert.match(requests[0].displayReason.zh, /不完整/)
+  assert.ok(logLines.some(line => line.includes('incomplete=true')))
 })
 
 test('recognised commit/push in an unresolved repository is denied by default', async () => {

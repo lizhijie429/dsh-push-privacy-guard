@@ -64,3 +64,85 @@ test('a volatile config update refreshes the running snapshot without remounting
   }
   fs.rmSync(dir, { recursive: true, force: true })
 })
+
+/**
+ * Compare two semantic versions, including prerelease ordering.
+ *
+ * The plugin declares no runtime dependency, so this keeps the manifest check
+ * self-contained instead of importing a semver implementation.
+ *
+ * @param {string} left - version to compare.
+ * @param {string} right - version to compare against.
+ * @returns {number} negative, zero, or positive as left sorts before, with, or after right.
+ */
+function compareVersions(left, right) {
+  const parse = value => {
+    const [core, prerelease = ''] = String(value).trim().split('-')
+    return {
+      parts: core.split('.').map(part => Number.parseInt(part, 10)),
+      identifiers: prerelease === '' ? [] : prerelease.split('.'),
+    }
+  }
+  const a = parse(left)
+  const b = parse(right)
+  for (let index = 0; index < 3; index += 1) {
+    const difference = (a.parts[index] ?? 0) - (b.parts[index] ?? 0)
+    if (difference !== 0) return difference > 0 ? 1 : -1
+  }
+  // A release outranks any prerelease of the same core version.
+  if (a.identifiers.length === 0 && b.identifiers.length > 0) return 1
+  if (b.identifiers.length === 0 && a.identifiers.length > 0) return -1
+  for (let index = 0; index < Math.max(a.identifiers.length, b.identifiers.length); index += 1) {
+    const leftId = a.identifiers[index]
+    const rightId = b.identifiers[index]
+    if (leftId === undefined) return -1
+    if (rightId === undefined) return 1
+    const leftIsNumber = /^\d+$/.test(leftId)
+    const rightIsNumber = /^\d+$/.test(rightId)
+    if (leftIsNumber && rightIsNumber) {
+      const difference = Number(leftId) - Number(rightId)
+      if (difference !== 0) return difference > 0 ? 1 : -1
+      continue
+    }
+    if (leftIsNumber !== rightIsNumber) return leftIsNumber ? -1 : 1
+    if (leftId !== rightId) return leftId > rightId ? 1 : -1
+  }
+  return 0
+}
+
+/** Evaluate the simple `>=lower <upper` range shape `engines.dsh` declares. */
+function satisfiesRange(range, version) {
+  return String(range)
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .every(comparator => {
+      const match = /^(>=|<=|>|<|=)?(.+)$/.exec(comparator)
+      const bound = compareVersions(version, match[2])
+      switch (match[1] ?? '=') {
+        case '>=':
+          return bound >= 0
+        case '>':
+          return bound > 0
+        case '<=':
+          return bound <= 0
+        case '<':
+          return bound < 0
+        default:
+          return bound === 0
+      }
+    })
+}
+
+test('engines.dsh covers the DSH 0.3 line and refuses unverified 0.4 releases', () => {
+  const manifest = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
+  const range = manifest.engines.dsh
+  // DSH evaluates this range with semver's `includePrerelease`, so a prerelease
+  // inside the range is a genuinely supported version.
+  for (const supported of ['0.2.2-rc.1', '0.2.2', '0.2.3-rc.2', '0.3.0-rc.1', '0.3.0', '0.3.9']) {
+    assert.equal(satisfiesRange(range, supported), true, `${supported} must be a supported DSH version`)
+  }
+  for (const refused of ['0.2.1', '0.2.2-alpha.1', '0.4.0-rc.1', '0.4.0']) {
+    assert.equal(satisfiesRange(range, refused), false, `${refused} must be refused until it is verified`)
+  }
+})

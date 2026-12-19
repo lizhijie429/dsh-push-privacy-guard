@@ -128,23 +128,31 @@ npm test
 Get-Content state\push-privacy-guard.log -Tail 20
 ```
 
-CI 在 `ubuntu-latest` / `windows-latest`（Node 22 / 24）上执行 `npm test`，包含真实 git 集成用例。
+CI 在 `ubuntu-latest` / `windows-latest`（Node 22 / 24 / 26）上执行 `npm test`，包含真实 git 集成用例。
 
 ## DSH 兼容性
 
 | DSH 版本 | 状态 | 说明 |
 | --- | --- | --- |
+| `0.3.0-rc.4` | 已验证 | 当前版本；在真实桌面 profile（Electron 内置 Node 24.22.3）中加载，`tools/pre-execute`、`/privacy-guard` 命令、`privacy_guard` 工具、设置页路由与 `settings.section` 客户端分栏全部处于 active；完整测试通过 |
+| `0.3.0-rc.1` | 已验证 | 逐项核对 `tools/pre-execute`、`PreToolDecision`、`ToolExecution`、审批、命令、`WebRoute.handler`/`Peer`、`workingDirectory.get`、`loader/volatile-update`、`settings.section`；rc.1→rc.4 的四份 upgrade guide 只涉及 CUA 与 Chat 预设，与本插件无交集 |
 | `0.2.2-rc.1` ~ `0.2.2-rc.5` | 已验证 | 当前 stable；在真实桌面 profile 中加载，完整测试通过 |
-| `0.2.3-alpha.3` | 静态兼容检查 | 按 DSH 0.2.3 upgrade guide 检查；未在真实 alpha 进程中运行 |
+| `0.2.3-alpha.3` / `0.2.3-alpha.4` | 静态兼容检查 | 按 0.2.3 upgrade guide 与解包后的包源码逐项核对（工具注册、`WebRoute.auth`、审批、命令、client manifest、设置槽位）；未在真实 alpha 进程中运行 |
+
+`engines.dsh` 声明为 `>=0.2.2-rc.1 <0.4.0-0`：DSH 用 `semver.satisfies(..., { includePrerelease: true })` 判定，因此该范围接受 `0.2.2-rc.1` 到整个 `0.3.x`（含 `0.3.0-rc.1`、`0.3.0` 正式版及其后补丁版），并拒绝未验证的 `0.4.0-rc.1`。此前写作 `<0.3.0`，会把 `0.3.0` 正式版一起拒掉。
 
 兼容点：
 
-- **Node**：DSH 0.2.3+ 要求 `^24.22.3 || >=26.13.1`；插件代码本身只要求 Node `>=20.11`，运行在 DSH 自带运行时中。
+- **Node**：DSH 0.2.3+（含 0.3.0）要求 `^24.22.3 || >=26.13.1`；插件代码本身只要求 Node `>=20.11`，实际运行在 DSH 自带运行时中（桌面版实测 `node 24.22.3`）。
 - **Tool registry**：使用 `ctx.tools.register(tool)`；未使用 0.2.3 移除的 `register(tool, { when })`。
 - **Bundle row**：`cordis.patch.yml` 行使用包自身名称，不依赖 0.2.3-alpha.2 改动的 profile 同名包覆盖行为。
 - **Client**：React 19 兼容（仅使用 `React.createElement`）；`useTheme`、响应式和文档标准 props 由宿主注入，插件组件不自行构造。
-- **WebServer**：设置页和 API 路由显式声明 `auth: 'required'`，并继续使用 `connection.admit()`。
-- **Schemastery**：vendor `3.18.5` 与 0.2.2 stable host `3.19.0` 工作；0.2.3 alpha 使用 `3.20.0-alpha.2`，`volatile` API 静态对比一致。
+- **拦截决策**：拒绝时返回 `PreToolDecision` 的 `{ kind: 'deny', reason, info }`，其中 `info` 为 `PrivacyGuardError` / `PRIVACY_GUARD_BLOCKED`，宿主据此在 `tool/result` 与会话日志里记录稳定的错误标识；旧版本只读取 `kind` 与 `reason`，多余的 `info` 被忽略。
+- **审批**：调用 `ctx.approval.request({ agent, toolName, callId, reason, displayReason, signal })`；`displayReason` 使用宿主约定的 `{ en, zh, ... }` 本地化结构，`reason` 仍是审计文本，两者都不含命中的原始值。审批只在 `tools/pre-execute` 期间发起，此时会话必然处于未结束的轮次内，满足 0.3.0 对开放轮次的要求。
+- **WebServer**：0.3.0 的 `WebRoute.handler` 在准入后额外收到 WebServer 已选定的 `Peer`；设置页与 API 优先采信该 `Peer`，不再重复校验凭据。0.2.x 不传 `Peer`，此时仍由处理函数内的 `connection.admit()` 完成 Host/Origin 栅栏与浏览器凭据校验。两条路径都失败关闭：既无 `Peer` 又无 `connection` 服务时不返回任何页面或数据。
+- **回环判定**：设置页仅在 `webServer.host` 为回环地址时注册，判定语义与宿主 `isLoopbackHost()` 一致——`127.0.0.0/8`、`::1`（含 `0:0:0:0:0:0:0:1`、`::0.0.0.1` 等写法）以及 IPv4-mapped 形式（如 `::ffff:127.0.0.1`），可带 `%zone`；`0.0.0.0`、`::` 等非回环绑定直接跳过。
+- **命令**：`ctx.commands.register({ name, description, input, handler })` 的 `handler` 返回 `{ kind: 'success' | 'error', text }`，与 0.3.0 的 `CommandResult` 一致。
+- **Schemastery**：vendor `3.18.5` 实现 `~standard`，0.3.0 的 `Config.listConfigs` 能把 schema 投影成完整表单（`status: "schema"`，无 `limitations`）；`volatile` 字段沿用 `loader/volatile-update` 热更新。
 
 ## 拦截与审批场景
 
@@ -153,6 +161,7 @@ CI 在 `ubuntu-latest` / `windows-latest`（Node 22 / 24）上执行 `npm test`�
 | 场景 | 行为 |
 | --- | --- |
 | `git commit` | 扫描暂存区；同名命令先 `git add`、commit 带 pathspec / `-i` / `--include`、`commit -a` 时补扫工作区与未跟踪文件；同时扫描 `-m` / `-F` / `--trailer` 消息。 |
+| 同一条命令先写文件再提交 | `Set-Content` / `echo >` / `Out-File` / `cp` / `npm` / `node` / `git checkout` 等会创建或还原文件的步骤之后紧跟 commit：扫描时这些内容尚不存在，按“扫描不完整”处理并要求审批。 |
 | `git push` | 计算实际上传提交/对象范围，按提交扫描 diff、提交信息与 tag 对象消息；支持 remote、通配 refspec、`--force`、`--all`、`--mirror`、`--delete`。 |
 | `gh repo sync` | 若本地有仓库则按 push 范围扫描；无本地仓库时放行（无可扫描内容）。 |
 | 首次推送 | 仓库首次通过 DSH 推送时询问一次“是否先全仓扫描”；批准则额外扫描 `HEAD` 的全部已跟踪文件。 |
@@ -265,6 +274,7 @@ CI 在 `ubuntu-latest` / `windows-latest`（Node 22 / 24）上执行 `npm test`�
 - **不覆盖 DSH 之外的操作**：人工终端推送、脚本内部 `git push`、其他机器上的推送不会经过插件。
 - **只检查即将进入 git 的内容**：未暂存/未跟踪且不会被提交的内容不扫描；push 范围仅基于本地 git 数据估算，不访问网络。
 - **命令文本解析有限**：只解析一层 `bash -c` / `pwsh -Command`；变量拼接、别名、`node deploy.mjs` 等间接执行无法识别。
+- **同一条命令内的“先写后提交”只能失败关闭**：检查发生在命令执行之前，`Set-Content`/`node build.mjs`/`git checkout` 等步骤产生的文件在扫描时还不存在，插件因此把这类 commit 标记为扫描不完整并要求审批（`requireApprovalOnIncompleteScan: true` 时）。想让扫描真正覆盖内容，请拆成两步：先写文件，再在独立调用里 commit。写到这些步骤之后（而不是之前）的 writer 不影响已扫描的提交。
 - **持久终端默认拒绝**：无法获知 `terminal_send` 真实 cwd；需要时设 `persistentShellCommits: allow`（自担风险）或使用一次性工具 + `workdir`。
 - **仓库定位失败默认拒绝**：`cd $repo`、`GIT_DIR`、非仓库目录等；用 `git -C <绝对路径>` / `workdir`，或设 `unresolvedRepo: allow`。
 - **force push / mirror**：已覆盖多/通配 refspec 与 tag 对象；被强制覆盖的远端旧历史、`--mirror` 删除的远端 ref 不重扫。
@@ -276,7 +286,7 @@ CI 在 `ubuntu-latest` / `windows-latest`（Node 22 / 24）上执行 `npm test`�
 - **会话级放行仅内存**：DSH 重启/插件重载后失效；宿主无法提供稳定 session id 时会话操作失败关闭，不会退回共享桶。
 - **多进程并发写白名单**：全局/项目白名单只在单进程内串行；同时运行多个 DSH 进程可能相互覆盖。
 - **不清理仓库**：插件只负责阻止/放行，不会删除已提交的敏感信息或改写历史。
-- **图形化设置页**：仅在 Host `webServer` 绑定回环地址时注册；非回环绑定会跳过（避免 LAN 暴露）。页面与 API 需先通过宿主 `connection.admit()` 认证，未认证请求返回 401 且不会返回操作 token。桌面客户端依赖 `dsh-app://app` 转发；若客户端 bundle 未加载，重启 DSH 或使用命令/对话。
+- **图形化设置页**：仅在 Host `webServer` 绑定回环地址（`127.0.0.0/8`、`::1` 及 `::ffff:127.0.0.1` 等 mapped 形式）时注册；非回环绑定会跳过（避免 LAN 暴露）。页面与 API 先采信 WebServer 已准入的 `Peer`（0.3.0+，不再重复校验凭据），旧版本改用宿主 `connection.admit()` 完成同样校验；未认证请求返回 401 且不会返回操作 token。桌面客户端依赖 `dsh-app://app` 转发；若客户端 bundle 未加载，重启 DSH 或使用命令/对话。
 - **i18n 与测试**：命令/工具回复目前为中文硬编码，未接入 DSH locale；CI 只覆盖 Node 单元/集成测试，未在真实 DSH 进程内自动化验证审批 UI；vendored Schemastery 为 3.18.5，宿主为 3.19.0。
 
 ## 社区与市场
