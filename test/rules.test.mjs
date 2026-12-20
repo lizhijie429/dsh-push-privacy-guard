@@ -68,6 +68,47 @@ test('does not flag placeholder secrets or documentation examples', () => {
   assert.deepEqual(ids('password: null'), [])
 })
 
+test('type annotations, calls and references are not assigned secrets', () => {
+  // Regression: the identifier alone ("token", "password") used to be enough,
+  // so ordinary code produced a privacy block on nearly every commit.
+  for (const line of [
+    'token: string',
+    'const token = getToken()',
+    'apiKey = config.apiKey',
+    'const password = hash(input)',
+    'clientSecret = req.headers.authorization',
+  ]) {
+    assert.deepEqual(ids(line), [], `must not flag: ${line}`)
+  }
+})
+
+test('real literal secrets assigned to a secret identifier are still reported', () => {
+  for (const line of [
+    "password = 'hunter2hunter2'",
+    'api_key = "abcd1234efgh"',
+    'token = deadbeef1234',
+    "access_key = 'AKIAABCDEFGHIJKLMNOP'",
+    'const clientSecret = "z9Y8x7W6v5U4"',
+  ]) {
+    assert.ok(ids(line).length > 0, `must flag: ${line}`)
+  }
+  // A quoted value is the author's literal even when it looks weak-ish.
+  assert.ok(ids("password = 'hunter2hunter2'").includes('assigned-secret'))
+  assert.ok(ids('token = deadbeef1234').includes('assigned-secret'))
+})
+
+test('a specific rule suppresses the duplicate generic assignment finding', () => {
+  const line = "access_key = 'AKIAABCDEFGHIJKLMNOP'"
+  const findings = matchLine(rules, line)
+  assert.deepEqual(findings.map(finding => finding.ruleId), ['aws-access-key'])
+  // A generic finding for a value no other rule reports survives.
+  assert.deepEqual(ids('token = deadbeef1234'), ['assigned-secret'])
+  // Two genuinely different findings on one line both survive.
+  const both = ids("token = deadbeef1234 mail zhangsan@example-corp.cn")
+  assert.ok(both.includes('assigned-secret'))
+  assert.ok(both.includes('email'))
+})
+
 test('invalid id-card numbers are ignored, valid ones are reported', () => {
   // 11010519491231002X is the canonical valid sample.
   assert.ok(ids('id 11010519491231002X').includes('cn-id-card'))

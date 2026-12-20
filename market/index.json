@@ -5,8 +5,8 @@
     "zh": "DSH 提交推送隐私检查"
   },
   "description": {
-    "en": "Community plugin index for dsh-push-privacy-guard. The current 0.4.3 release is published on npm.",
-    "zh": "dsh-push-privacy-guard 的社区插件索引；当前 0.4.3 版本已发布到 npm。"
+    "en": "Community plugin index for dsh-push-privacy-guard. Every listed version is published on npm.",
+    "zh": "dsh-push-privacy-guard 的社区插件索引；列出的每个版本都已发布到 npm。"
   },
   "metadata": {},
   "plugins": [
@@ -14,13 +14,13 @@
       "name": "dsh-push-privacy-guard",
       "title": {
         "en": "Push Privacy Guard",
-        "zh": "推送隐私检查"
+        "zh": "提交推送隐私检查"
       },
       "description": {
-        "en": "Checks git commit and push for local paths, user information, API keys and secrets before upload; blocks unapproved content, asks the user through the DSH approval UI, and keeps approved items in a manageable whitelist. Published on npm as dsh-push-privacy-guard.",
-        "zh": "提交/推送前扫描本地路径、用户信息、API Key、私钥等敏感信息；未授权内容不会上传，命中时通过 DSH 审批面板请求一次性授权，授权项进入可管理的白名单。已在 npm 发布为 dsh-push-privacy-guard。"
+        "en": "Checks git commit and push for local paths, user information, API keys and secrets before upload; blocks unapproved content, asks the user through the DSH approval UI, and keeps approved items in a manageable whitelist.",
+        "zh": "提交/推送前扫描本地路径、用户信息、API Key、私钥等敏感信息；未授权内容不会上传，命中时通过 DSH 审批面板请求一次性授权，授权项进入可管理的白名单。"
       },
-      "icon": "https://raw.githubusercontent.com/lizhijie429/dsh-push-privacy-guard/main/icon.svg",
+      "icon": "https://github.com/lizhijie429/dsh-push-privacy-guard/raw/main/icon.svg",
       "author": "lizhijie429",
       "homepage": "https://github.com/lizhijie429/dsh-push-privacy-guard#readme",
       "repository": {
@@ -28,15 +28,65 @@
       },
       "metadata": {
         "keywords": [
+          "dsh",
+          "dsh-plugin",
+          "deepseek-harness",
           "privacy",
-          "secret scanning",
-          "git",
-          "security",
-          "commit",
-          "push"
+          "secret-scanning",
+          "git"
         ]
       },
       "versions": [
+        {
+          "version": "0.5.3",
+          "publishTimestamp": 1797696221,
+          "source": {
+            "type": "npm"
+          },
+          "engines": {
+            "dsh": ">=0.2.2-rc.1 <0.4.0-0"
+          }
+        },
+        {
+          "version": "0.5.2",
+          "publishTimestamp": 1797694546,
+          "source": {
+            "type": "npm"
+          },
+          "engines": {
+            "dsh": ">=0.2.2-rc.1 <0.4.0-0"
+          }
+        },
+        {
+          "version": "0.5.1",
+          "publishTimestamp": 1797689185,
+          "source": {
+            "type": "npm"
+          },
+          "engines": {
+            "dsh": ">=0.2.2-rc.1 <0.4.0-0"
+          }
+        },
+        {
+          "version": "0.5.0",
+          "publishTimestamp": 1797687001,
+          "source": {
+            "type": "npm"
+          },
+          "engines": {
+            "dsh": ">=0.2.2-rc.1 <0.4.0-0"
+          }
+        },
+        {
+          "version": "0.4.5",
+          "publishTimestamp": 1797675280,
+          "source": {
+            "type": "npm"
+          },
+          "engines": {
+            "dsh": ">=0.2.2-rc.1 <0.4.0-0"
+          }
+        },
         {
           "version": "0.4.3",
           "publishTimestamp": 1796225605,
@@ -65,18 +115,6 @@
           },
           "engines": {
             "dsh": ">=0.2.2-rc.1 <0.3.0"
-          }
-        },
-        {
-          "version": "0.2.1",
-          "publishTimestamp": 1793716296,
-          "source": {
-            "type": "git",
-            "url": "https://github.com/lizhijie429/dsh-push-privacy-guard",
-            "commit": "756cc68b1a152856e01c83479b8e5ff11ef8c317"
-          },
-          "engines": {
-            "dsh": ">=0.2.1-0 <0.3.0"
           }
         }
       ]

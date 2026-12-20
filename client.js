@@ -50,6 +50,11 @@ window.__ModuleLoader__.load({
       saveConfig: '保存配置',
       saving: '保存中…',
       savedConfig: '已保存配置并立即生效。',
+      resetConfig: '恢复默认',
+      confirmResetConfig: '确定把全部字段恢复为继承值/默认值？本 profile 的覆盖项会被删除。',
+      resetDone: '已恢复默认配置。',
+      configConflict: '配置已在别处修改，已刷新，请重新确认后再次保存。',
+      apiUnavailable: '当前部署未开放本插件的设置接口（仅回环地址可用）：请通过 127.0.0.1 / localhost 打开界面，或直接编辑 profile 的 cordis.patch.yml。',
       discard: '放弃修改',
       discarded: '已放弃未保存的修改。',
       noChanges: '没有需要保存的修改。',
@@ -83,7 +88,7 @@ window.__ModuleLoader__.load({
       field_interceptPush: '检查 git push / gh repo sync',
       field_fullScanOnFirstPush: '首次推送全仓扫描',
       field_unresolvedRepo: '无法定位仓库',
-      field_persistentShellCommits: '持久终端提交/推送',
+      field_persistentShellCommits: '持久 shell（bash/pwsh/终端）提交推送',
       field_whitelistOnApprove: '审批后记住到白名单',
       field_requireApprovalOnIncompleteScan: '扫描不完整时需审批',
       field_approvalScope: '审批后记住范围',
@@ -153,6 +158,11 @@ window.__ModuleLoader__.load({
       saveConfig: 'Save configuration',
       saving: 'Saving…',
       savedConfig: 'Configuration saved and applied immediately.',
+      resetConfig: 'Reset to defaults',
+      confirmResetConfig: 'Reset every field to its inherited/default value? This removes this profile’s overrides.',
+      resetDone: 'Configuration reset to defaults.',
+      configConflict: 'The configuration changed elsewhere; the page was refreshed — review it and confirm again.',
+      apiUnavailable: 'This deployment does not expose the plugin settings API (loopback addresses only). Open the UI through 127.0.0.1 / localhost, or edit the profile cordis.patch.yml directly.',
       discard: 'Discard changes',
       discarded: 'Unsaved changes discarded.',
       noChanges: 'Nothing to save.',
@@ -186,7 +196,7 @@ window.__ModuleLoader__.load({
       field_interceptPush: 'Check git push / gh repo sync',
       field_fullScanOnFirstPush: 'First-push full scan',
       field_unresolvedRepo: 'Unresolved repository',
-      field_persistentShellCommits: 'Persistent-terminal commits',
+      field_persistentShellCommits: 'Persistent-shell (bash/pwsh/terminal) commits',
       field_whitelistOnApprove: 'Remember approvals',
       field_requireApprovalOnIncompleteScan: 'Approve incomplete scans',
       field_approvalScope: 'Approval scope',
@@ -358,12 +368,42 @@ window.__ModuleLoader__.load({
       try {
         payload = await response.json()
       } catch {
-        throw new Error(`HTTP ${response.status}`)
+        // A non-JSON body is what a deployment that does not serve these routes
+        // answers (an HTML page or a bare 404), so keep the shape detectable.
+        throw failureError(`HTTP ${response.status}`, response.status, undefined, true)
       }
-      if (payload === null || payload.ok !== true) {
-        throw new Error(payload?.error || `HTTP ${response.status}`)
+      if (payload === null || typeof payload !== 'object' || payload.ok !== true) {
+        throw failureError(payload?.error || `HTTP ${response.status}`, response.status, payload)
       }
       return payload
+    }
+
+    /** An API failure that keeps the HTTP status and JSON payload for classification. */
+    function failureError(message, status, payload, invalid = false) {
+      const error = new Error(message)
+      error.status = status
+      error.payload = payload
+      error.invalid = invalid
+      return error
+    }
+
+    /** Whether a failed save lost the race with another configuration writer. */
+    function isConflictFailure(failure) {
+      if (Number(failure?.status) === 409) return true
+      return failure?.payload?.error === 'conflict'
+    }
+
+    /**
+     * Whether this deployment simply does not serve the plugin's settings API.
+     *
+     * The routes only register on a loopback DSH web server, so a non-loopback
+     * deployment answers 404 — or an HTML page this page cannot parse.
+     */
+    function isSettingsApiUnavailable(failure) {
+      const status = Number(failure?.status)
+      if (status === 404 || status === 405) return true
+      if (failure?.invalid === true && (status === 200 || status === 204 || status === 0)) return true
+      return /^HTTP (?:404|405)$/.test(String(failure?.message ?? ''))
     }
 
     /** Turn API fields into editable draft values (numbers become strings). */
@@ -375,6 +415,20 @@ window.__ModuleLoader__.load({
         else draft[field.key] = field.value == null ? '' : String(field.value)
       }
       return draft
+    }
+
+    /** Field values the Host reported: the revision this page edits. */
+    function baseValues(fields) {
+      const base = {}
+      for (const field of fields || []) base[field.key] = field.value
+      return base
+    }
+
+    /** Every editable field's draft value, as the Host expects them. */
+    function draftValues(fields, draft) {
+      const values = {}
+      for (const field of fields || []) values[field.key] = draft[field.key]
+      return values
     }
 
     /**
@@ -529,8 +583,13 @@ window.__ModuleLoader__.load({
           return true
         } catch (failure) {
           setStatus(current => (current === 'ready' ? 'ready' : 'error'))
-          setError(String(failure?.message ?? failure))
-          setToast({ kind: 'error', text: `${t('loadFailed')}${String(failure?.message ?? failure)}` })
+          // A deployment that does not serve these routes gets an explanation
+          // of that deployment, not a raw HTTP status.
+          const message = isSettingsApiUnavailable(failure)
+            ? t('apiUnavailable')
+            : `${t('loadFailed')}${String(failure?.message ?? failure)}`
+          setError(message)
+          setToast({ kind: 'error', text: message })
           return false
         }
       }
@@ -544,7 +603,16 @@ window.__ModuleLoader__.load({
             setToast({ kind: 'success', text: t(successKey) })
           }
         } catch (failure) {
-          setToast({ kind: 'error', text: String(failure?.message ?? failure) })
+          if (isConflictFailure(failure)) {
+            // Keep the user's draft, refresh the Host revision so the next save
+            // is based on the current values, and ask them to confirm again.
+            await load(cwd, { reseed: false })
+            setToast({ kind: 'error', text: t('configConflict') })
+          } else if (isSettingsApiUnavailable(failure)) {
+            setToast({ kind: 'error', text: t('apiUnavailable') })
+          } else {
+            setToast({ kind: 'error', text: String(failure?.message ?? failure) })
+          }
         } finally {
           setBusy(false)
         }
@@ -583,9 +651,21 @@ window.__ModuleLoader__.load({
           setToast({ kind: 'info', text: t('noChanges') })
           return
         }
-        const values = {}
-        for (const field of data.fields || []) values[field.key] = draft[field.key]
-        void mutate({ action: 'save-config', values }, 'savedConfig', { reseed: true })
+        // `base` is the revision this page rendered; the Host refuses the write
+        // when another writer changed a field in the meantime.
+        void mutate(
+          { action: 'save-config', values: draftValues(data.fields, draft), base: baseValues(data.fields) },
+          'savedConfig',
+          { reseed: true },
+        )
+      }
+
+      function resetDefaults() {
+        if (busy) return
+        const confirmed =
+          typeof globalThis.confirm === 'function' ? globalThis.confirm(t('confirmResetConfig')) : false
+        if (!confirmed) return
+        void mutate({ action: 'reset-config' }, 'resetDone', { reseed: true })
       }
 
       function discard() {
@@ -660,10 +740,9 @@ window.__ModuleLoader__.load({
         )
 
       if (data === null) {
-        const message =
-          status === 'error'
-            ? `${t('loadFailed')}${error}`
-            : t('loading')
+        // `error` already carries its own prefix (load failure or the
+        // "settings API is not served here" explanation).
+        const message = status === 'error' ? error : t('loading')
         return page([
           h(
             'section',
@@ -736,6 +815,16 @@ window.__ModuleLoader__.load({
               onClick: discard,
             },
             t('discard'),
+          ),
+          h(
+            'button',
+            {
+              type: 'button',
+              className: 'pg-button pg-button--danger',
+              disabled: busy,
+              onClick: resetDefaults,
+            },
+            t('resetConfig'),
           ),
           dirty
             ? h('span', { className: 'pg-pill' }, t('unsaved').replace('{count}', String(changedCount)))
@@ -1087,7 +1176,7 @@ window.__ModuleLoader__.load({
           : h(
               'section',
               { key: 'error', className: 'pg-card pg-card--wide' },
-              h('p', { className: 'pg-error-note' }, `${t('loadFailed')}${error}`),
+              h('p', { className: 'pg-error-note' }, error),
               h(
                 'div',
                 { className: 'pg-toolbar' },
@@ -1120,7 +1209,9 @@ window.__ModuleLoader__.load({
               {
                 name: 'settings.section',
                 id: 'push-privacy-guard',
-                order: 200,
+                // Settings nav slot: official sections use -10/0/10/20; the
+                // three plugin pages share 60/70/80 so their order is stable.
+                order: 80,
                 label: () => t('label'),
               },
               () => h(SettingsPage, { t }),
@@ -1140,6 +1231,10 @@ window.__ModuleLoader__.load({
       countDraftChanges,
       validateDraft,
       request,
+      baseValues,
+      draftValues,
+      isConflictFailure,
+      isSettingsApiUnavailable,
       GROUPS,
       zh,
       en,

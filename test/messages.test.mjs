@@ -86,12 +86,42 @@ test('deny reasons are actionable and never contain matched values', () => {
   assert.match(unresolved, /unresolved shell variable/)
   assert.match(unresolved, /unresolvedRepo=allow/)
   const persistent = buildDenyReason({ action: 'push', outcome: 'persistent-shell' })
-  assert.match(persistent, /persistent terminal/)
+  assert.match(persistent, /persistent session/)
   assert.match(persistent, /persistentShellCommits=allow/)
+  const remoteHost = buildDenyReason({ action: 'push', outcome: 'remote-host' })
+  assert.match(remoteHost, /non-local execution host/)
+  assert.match(remoteHost, /Run the command on the local host/)
   const incomplete = buildDenyReason({ action: 'commit', outcome: 'rejected', count: 0, incomplete: true })
   assert.match(incomplete, /could not cover the content/)
   assert.match(incomplete, /skip|approve the incomplete scan/)
   assert.ok(!incomplete.includes('0 unapproved'), 'an incomplete scan must not claim zero findings')
+})
+
+test('denials under approval: never explain that the panel cannot lift the block', async () => {
+  const rejected = buildDenyReason({ action: 'push', outcome: 'rejected', count: 2, approvalsDisabled: true })
+  assert.match(rejected, /approval: never/)
+  assert.match(rejected, /cannot be lifted in the approval panel/)
+  assert.match(rejected, /whitelist file by hand/)
+  // The default wording keeps pointing at the management surfaces.
+  const interactive = buildDenyReason({ action: 'push', outcome: 'rejected', count: 2 })
+  assert.match(interactive, /privacy_guard tool/)
+  assert.doesNotMatch(interactive, /approval: never/)
+
+  const unavailable = buildDenyReason({ action: 'commit', outcome: 'unavailable', approvalsDisabled: true })
+  assert.match(unavailable, /approval: never/)
+  const interactiveUnavailable = buildDenyReason({ action: 'commit', outcome: 'unavailable' })
+  assert.match(interactiveUnavailable, /no user approval channel/)
+
+  const cancelled = buildDenyReason({ action: 'commit', outcome: 'cancelled', approvalsDisabled: true })
+  assert.match(cancelled, /approval: never/)
+  const incomplete = buildDenyReason({
+    action: 'commit',
+    outcome: 'rejected',
+    count: 0,
+    incomplete: true,
+    approvalsDisabled: true,
+  })
+  assert.match(incomplete, /approval: never/)
 })
 
 test('describeNotes maps known and unknown notes', () => {

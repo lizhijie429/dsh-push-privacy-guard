@@ -9,6 +9,13 @@ import { compileRules } from '../lib/rules.mjs'
 import { addApproved, loadWhitelist } from '../lib/whitelist.mjs'
 import { isInitialized, loadRepoState } from '../lib/repo-state.mjs'
 
+/** Mode (`full` / `diff`) recorded for one repository root. */
+function recordedMode(file, root) {
+  const state = loadRepoState(file)
+  const record = Object.values(state.repos).find(item => item.root === path.resolve(root))
+  return record?.mode
+}
+
 const ROOT = fs.mkdtempSync(path.join(import.meta.dirname, '.test-tmp-guard-'))
 after(() => {
   try {
@@ -90,18 +97,27 @@ function pushRunner({ diff = '', messages = '', lsTree = '', blobs = {}, revList
   ])
 }
 
-function makeCtx({ outcomes = ['allowed-once'], withApproval = true, sessionCwd = 'D:/repo' } = {}) {
+function makeCtx({
+  outcomes = ['allowed-once'],
+  withApproval = true,
+  sessionCwd = 'D:/repo',
+  policy,
+  override,
+} = {}) {
   const requests = []
   const ctx = {
     get(name) {
       if (name === 'approval') {
         if (!withApproval) return undefined
-        return {
+        const service = {
           request: async request => {
             requests.push(request)
             return outcomes.length > 1 ? outcomes.shift() : outcomes[0]
           },
         }
+        if (policy !== undefined) service.config = { policy }
+        if (override !== undefined) service.overrideOf = () => override
+        return service
       }
       if (name === 'workingDirectory') return { get: () => sessionCwd }
       return undefined
@@ -552,9 +568,56 @@ test('commits sent to a persistent terminal are denied by default', async () => 
   const exec = { ...execFor('git commit -m x'), name: 'terminal_send', arguments: { text: 'git commit -m x' } }
   const decision = await guard.handler(exec, async () => ({ kind: 'allow' }))
   assert.equal(decision.kind, 'deny')
-  assert.match(decision.reason, /persistent terminal/)
+  assert.match(decision.reason, /persistent session/)
   assert.equal(requests.length, 0)
   assert.ok(logLines.some(line => line.includes('reason=persistent-shell')))
+})
+
+test('DSH 0.3 bash/pwsh persistent sessions are denied by default', async () => {
+  const config = makeConfig()
+  const { ctx, requests } = makeCtx()
+  const { guard, logLines } = makeGuard({ ctx, config, runner: commitRunner() })
+  const exec = {
+    ...execFor('git commit -m x'),
+    name: 'bash',
+    definition: {
+      description:
+        'Run commands in a persistent bash shell. State, including the current directory and exported environment variables, persists across calls for this agent.',
+    },
+  }
+  const decision = await guard.handler(exec, async () => ({ kind: 'allow' }))
+  assert.equal(decision.kind, 'deny')
+  assert.match(decision.reason, /persistent session/)
+  assert.match(decision.reason, /persistentShellCommits=allow/)
+  assert.equal(requests.length, 0)
+  assert.ok(logLines.some(line => line.includes('reason=persistent-shell') && line.includes('tool=bash')))
+})
+
+test('a shell tool defined without a persistent session is still scanned', async () => {
+  const config = makeConfig()
+  const { ctx, requests } = makeCtx({ outcomes: ['rejected'] })
+  const { guard } = makeGuard({
+    ctx,
+    config,
+    runner: commitRunner({ diff: patchFor('a.ts', 1, [`const key = "${SECRET}"`]) }),
+  })
+  const exec = { ...execFor('git commit -m x'), name: 'bash', definition: { description: 'Run one bash command.' } }
+  const decision = await guard.handler(exec, async () => ({ kind: 'allow' }))
+  assert.equal(decision.kind, 'deny')
+  assert.equal(requests.length, 1, 'the guard scanned instead of refusing the tool outright')
+  assert.doesNotMatch(decision.reason, /persistent session/)
+})
+
+test('commits that target a remote execution host are denied', async () => {
+  const config = makeConfig()
+  const { ctx, requests } = makeCtx()
+  const { guard, logLines } = makeGuard({ ctx, config, runner: commitRunner() })
+  const exec = { ...execFor('git commit -m x'), host: { id: 'build-box' } }
+  const decision = await guard.handler(exec, async () => ({ kind: 'allow' }))
+  assert.equal(decision.kind, 'deny')
+  assert.match(decision.reason, /non-local execution host/)
+  assert.equal(requests.length, 0)
+  assert.ok(logLines.some(line => line.includes('reason=remote-host')))
 })
 
 test('persistentShellCommits=allow keeps the previous best-effort scanning', async () => {
@@ -582,6 +645,68 @@ test('a first push without an approval channel is not remembered as initialised'
   const second = await guard.handler(exec, async () => ({ kind: 'allow' }))
   assert.equal(second.kind, 'allow')
   assert.equal(requests.length, 2)
+})
+
+test('approval: never does not permanently downgrade the first-push question', async () => {
+  const config = makeConfig()
+  // `approval: never` is the deployment default here; DSH rejects every ask
+  // before an answerer sees it, so the guard must not record a choice.
+  const { ctx, requests } = makeCtx({ policy: 'never', outcomes: ['rejected'] })
+  const { guard, logLines } = makeGuard({ ctx, config, runner: pushRunner({ diff: '' }) })
+  const exec = execFor('git push origin main')
+
+  const first = await guard.handler(exec, async () => ({ kind: 'allow' }))
+  assert.equal(first.kind, 'allow')
+  assert.equal(requests.length, 0, 'no prompt is possible under approval: never')
+  assert.equal(isInitialized(loadRepoState(config.repoStateFile), 'D:/repo'), false)
+  assert.ok(
+    logLines.some(line => line.includes('first-push') && line.includes('policy=never')),
+    'the log must record why the full scan was skipped',
+  )
+
+  // A later session that can prompt asks the question again instead of silently
+  // staying in diff-only mode.
+  const interactive = makeCtx({ override: 'ask', outcomes: ['rejected'] })
+  const second = makeGuard({ ctx: interactive.ctx, config, runner: pushRunner({ diff: '' }) }).guard
+  const asked = await second.handler(exec, async () => ({ kind: 'allow' }))
+  assert.equal(asked.kind, 'allow')
+  assert.equal(interactive.requests.length, 1)
+  assert.match(interactive.requests[0].displayReason.zh, /首次通过 DSH 推送/)
+})
+
+test('a session override of never wins over the deployment default', async () => {
+  const config = makeConfig()
+  const { ctx, requests } = makeCtx({ policy: 'ask', override: 'never' })
+  const { guard } = makeGuard({ ctx, config, runner: pushRunner({ diff: '' }) })
+  const decision = await guard.handler(execFor('git push origin main'), async () => ({ kind: 'allow' }))
+  assert.equal(decision.kind, 'allow')
+  assert.equal(requests.length, 0)
+  assert.equal(isInitialized(loadRepoState(config.repoStateFile), 'D:/repo'), false)
+})
+
+test('approval: never still scans the push diff and explains the disabled panel', async () => {
+  const config = makeConfig()
+  const { ctx } = makeCtx({ policy: 'never', outcomes: ['rejected'] })
+  const { guard } = makeGuard({
+    ctx,
+    config,
+    runner: pushRunner({ diff: patchFor('src/config.ts', 2, [`const key = "${SECRET}"`]) }),
+  })
+  const decision = await guard.handler(execFor('git push origin main'), async () => ({ kind: 'allow' }))
+  assert.equal(decision.kind, 'deny')
+  assert.match(decision.reason, /approval: never/)
+  assert.match(decision.reason, /cannot be lifted in the approval panel/)
+  assert.equal(loadWhitelist(config.whitelistFile).entries.length, 0)
+})
+
+test('approval: ask remembers a rejected full-scan answer as diff-only', async () => {
+  const config = makeConfig()
+  const { ctx, requests } = makeCtx({ override: 'ask', outcomes: ['rejected'] })
+  const { guard } = makeGuard({ ctx, config, runner: pushRunner({ diff: '' }) })
+  const decision = await guard.handler(execFor('git push origin main'), async () => ({ kind: 'allow' }))
+  assert.equal(decision.kind, 'allow')
+  assert.equal(requests.length, 1)
+  assert.equal(recordedMode(config.repoStateFile, 'D:/repo'), 'diff')
 })
 
 test('gh repo sync outside a repository is allowed (it needs no local checkout)', async () => {

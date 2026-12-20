@@ -2,7 +2,7 @@
 
 [![npm](https://img.shields.io/npm/v/dsh-push-privacy-guard.svg)](https://www.npmjs.com/package/dsh-push-privacy-guard)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![DSH](https://img.shields.io/badge/DSH-%E2%89%A50.2.2--rc.1-6f42c1)](https://github.com/deepseek-ai/deepseek-harness)
+[![DSH](https://img.shields.io/badge/DSH-%E2%89%A50.3.0--rc.4-6f42c1)](https://github.com/deepseek-ai/deepseek-harness)
 [![Plugin Market](https://img.shields.io/badge/DSH%20Plugin%20Market-index-brightgreen)](https://github.com/lizhijie429/dsh-push-privacy-guard/blob/main/market/index.json)
 
 [简体中文](README.md) | English
@@ -11,7 +11,7 @@
 
 A DSH (DeepSeek Harness) Host plugin that checks what is about to enter git **before** an Agent runs `git commit`, `git push` (or `gh repo sync`). When it finds local absolute paths, user information, API keys, private keys or connection strings, it asks for one-time user approval through the native DSH approval UI. A rejection blocks the command; an approval lets it through and records the decision in a **manageable whitelist**.
 
-> Positioning: a **content-leak guard**, not a security boundary. It only covers the DSH tool layer (`pwsh` / `bash` one-shot commands and PTC-internal bash calls); commits/pushes sent to a persistent terminal (`terminal_send`) are denied by default; manual terminal pushes, pushes initiated inside scripts, and leak patterns outside the rule set are not covered.
+> Positioning: a **content-leak guard**, not a security boundary. It only covers the DSH tool layer (`pwsh` / `bash` and their PTC-internal calls). Since DSH 0.3 those two tools are themselves **persistent sessions** (the PTY keeps its own current directory), so the guard cannot tell which repository a `git` call really runs in: their commits/pushes are handled like `terminal_send` under `persistentShellCommits` (denied by default; set `allow` to accept a best-effort scan of the session directory). Commits/pushes that target a remote execution host (`exec.host`) are always denied. Manual terminal pushes, pushes initiated inside scripts, and leak patterns outside the rule set are not covered.
 
 Core capabilities:
 
@@ -20,20 +20,22 @@ Core capabilities:
 - **First-push full scan**: asks once whether to scan all tracked files in `HEAD`; content ignored by `.gitignore` is naturally excluded.
 - **Three whitelist scopes**: global `~/.dsh/push-privacy-guard/whitelist.json`, repository project whitelist `.dsh/privacy-guard-whitelist.json` (project overrides global; `allowed:false` revokes), and in-memory session-only approvals. The whitelist stores masked values and identity hashes only, never plaintext.
 - **Four management surfaces**: DSH approval panel, `/privacy-guard` slash command, conversation-facing `privacy_guard` tool, and the graphical Settings section in the Web/desktop client (a React component that follows DSH's light/dark theme and UI language).
-- **Fail closed**: once a commit/push is recognised, scan errors, timeouts, failed git queries and unavailable approval all block the command; an unlocatable repository is denied by default, and a failed initialization installs a minimal fallback that denies commit/push (unless `enabled:false` is explicit).
-- **Native DSH configuration**: exports a Cordis `Config` (Schemastery); switches, modes, limits and paths are `.volatile()` and apply live from the settings page. Zero runtime dependencies (Node `node:*` built-ins only; Schemastery is vendored under the MIT license).
+- **Fail closed**: once a commit/push is recognised, scan errors, timeouts, failed git queries and unavailable approval all block the command; an unlocatable repository, a persistent shell whose cwd cannot be known, and a call on a remote execution host (`exec.host`) are denied by default, and a failed initialization installs a minimal fallback that denies commit/push (unless `enabled:false` is explicit).
+- **Approval-policy aware**: reads the session approval policy (`approval.overrideOf(session)` → deployment default `approval.config.policy` → `ask`). Under `never`, DSH rejects every ask before any answerer sees it; the plugin never treats that as “the user declined”: the first-push full-scan question is not persisted (the repository is asked again later) and only this push's diff is scanned, while denial text (English, model-facing) and `privacy_guard` tool failures (Chinese) explain that approval is disabled.
+- **Native DSH configuration**: exports a Cordis `Config` (Schemastery); switches, modes, limits and paths are `.volatile()` and apply live from the settings page. All 25 fields are deliberately loose `Schema.any().default(...)`, so a typo or wrong type can never make the Loader refuse to mount the plugin (which would leave the profile with no privacy guard at all); value validation and fallback live in `lib/config.mjs`, which falls back to the documented default and logs `config.warning`. Zero runtime dependencies (Node `node:*` built-ins only; Schemastery is vendored under the MIT license).
 
 How it works:
 
 ```text
-tool call (pwsh / bash / terminal_send / PTC-internal bash)
+tool call (pwsh / bash persistent session, terminal_send, PTC-internal bash)
   └─ tools/pre-execute (this plugin, async, prepend)
        ├─ lib/detect.mjs     parse the command: git commit / git push / gh repo sync; workdir, cd, git -C
        ├─ lib/scan.mjs       read-only git: index / push range / tracked files / commit messages
        ├─ lib/rules.mjs      rule matching, placeholder filtering, masking, stable identity
        ├─ lib/scopes.mjs     global/project/session whitelists and project-path safety
        ├─ lib/whitelist.mjs  global whitelist (masked values only)
-       └─ ctx.approval.request() → user allows / rejects
+       ├─ exec.host present  → deny (the remote repository cannot be inspected)
+       └─ ctx.approval.request() → user allows / rejects (never asked under approval: never)
   └─ allow → run the tool; deny → return {kind:'deny', reason}
 ```
 
@@ -54,8 +56,8 @@ Built-in rules (V1):
 | `google-api-key` | `AIza` + 35 chars | high |
 | `jwt` | three-part JWT | high |
 | `bearer-token` | `Bearer <token>` | high |
-| `assigned-secret` | `password/secret/token/api_key/... = value` | high |
-| `assigned-secret-zh` | Chinese `密码/密钥/令牌/凭证` labels | high |
+| `assigned-secret` | `password/secret/token/api_key/... = value`, only when the right side is a literal: quoted, or letters+digits, or a long mixed-case token; `token: string`, `const token = getToken()`, `apiKey = config.apiKey`, `password = hash(input)` and similar code are not reported | high |
+| `assigned-secret-zh` | Chinese `密码/密钥/令牌/凭证` labels, same right-hand-side rule | high |
 | `connection-string` | mongodb/mysql/postgres/redis/amqp/jdbc URI | high |
 | `local-abs-path-win` | Windows absolute path (`C:\Users\…`) | medium |
 | `local-abs-path-unc` | UNC share path (leading double backslashes) | medium |
@@ -66,7 +68,7 @@ Built-in rules (V1):
 | `cn-id-card` | 18-digit Chinese ID card (checksum must pass) | high |
 | `internal-url` | intranet IPs / `.local`, `.internal`, `.corp` addresses | medium |
 
-Placeholders (`${…}`, `{{…}}`, `<…>`, `your_*`, `changeme`, `process.env.*`, example domains, …) are not reported. `ignorePaths` ignores lock files, `*.min.js`, `*.map`, `node_modules`, `dist`, `build` etc. by default.
+Placeholders (`${…}`, `{{…}}`, `<…>`, `your_*`, `changeme`, `process.env.*`, example domains, …) are not reported. `ignorePaths` ignores lock files, `*.min.js`, `*.map`, `node_modules`, `dist`, `build` etc. by default. When another, more specific rule already reported the same masked value on the same line (`access_key = 'AKIA…'` also matches `aws-access-key`), the generic `assigned-secret` finding is suppressed.
 
 ## Installation
 
@@ -121,16 +123,16 @@ Use a one-off `--patch` pointing at the repository checkout, or add a `file:` de
 
 | DSH version | Status | Notes |
 | --- | --- | --- |
-| `0.3.0-rc.4` | Verified | Current release; loaded in a real desktop profile (Electron's Node 24.22.3) with `tools/pre-execute`, the `/privacy-guard` command, the `privacy_guard` tool, the settings API and the `settings.section` client entry all active; full test suite passes. The 0.5.0 React settings section is covered by unit tests but has not been re-screenshotted in the real GUI |
-| `0.3.0-rc.1` | Verified | Checked `tools/pre-execute`, `PreToolDecision`, `ToolExecution`, approval, commands, `WebRoute.handler`/`Peer`, `workingDirectory.get`, `loader/volatile-update` and `settings.section`; the four rc.1→rc.4 upgrade guides only cover CUA and the Chat preset, none of which this plugin touches |
-| `0.2.2-rc.1` – `0.2.2-rc.5` | Verified | Current stable; loaded in a real desktop profile, full test suite passes |
-| `0.2.3-alpha.3` / `0.2.3-alpha.4` | Static compatibility review | Checked against the 0.2.3 upgrade guides and the unpacked package sources (tool registration, `WebRoute.auth`, approval, commands, client manifest, settings slots); not run inside a real alpha process |
+| `0.3.0-rc.4` | Verified (current) | `engines.dsh` baseline; loaded in a real desktop profile (Electron's Node 24.22.3) with `tools/pre-execute`, the `/privacy-guard` command, the `privacy_guard` tool, the settings API and the `settings.section` client entry all active; full test suite passes. The 0.6.0 loose schema, persistent shells (`bash`/`pwsh` definition contains `persistent`), remote execution hosts (`exec.host`), approval `never` and the settings page's reset/revision-conflict behaviour are covered by unit tests; the React settings section has not been re-screenshotted in the real GUI |
+| `0.3.0-rc.1` | Verified (static review) | Checked `tools/pre-execute`, `PreToolDecision`, `ToolExecution`, approval, commands, `WebRoute.handler`/`Peer`, `workingDirectory.get`, `loader/volatile-update` and `settings.section`; the four rc.1→rc.4 upgrade guides only cover CUA and the Chat preset, none of which this plugin touches. 0.6.0 behaviour was verified on rc.4, not re-run on rc.1–rc.3 |
+| `0.2.2-rc.1` – `0.2.2-rc.5` | 0.5.x only | 0.6.0 declares `engines.dsh ^0.3.0-rc.4` and no longer supports 0.2.x; a 0.2.x profile should stay on 0.5.3 |
+| `0.2.3-alpha.3` / `0.2.3-alpha.4` | 0.5.x only | Same; those releases were reviewed statically against the 0.2.3 upgrade guides and unpacked sources |
 
-`engines.dsh` declares `>=0.2.2-rc.1 <0.4.0-0`: DSH evaluates it with `semver.satisfies(..., { includePrerelease: true })`, so the range accepts `0.2.2-rc.1` through the whole `0.3.x` line (`0.3.0-rc.1`, the `0.3.0` release and later patches) and refuses an unverified `0.4.0-rc.1`. The earlier `<0.3.0` cap also rejected the `0.3.0` release itself.
+`engines.dsh` declares `^0.3.0-rc.4`: it accepts `0.3.0-rc.4`, the `0.3.0` release and later `0.3.x` patches, and refuses an unverified `0.4.0-rc.1`. The 0.2.x line is out of scope because its tool semantics (persistent sessions, `exec.host`) were not re-verified.
 
 Compatibility notes:
 
-- **Node**: DSH 0.2.3+ (0.3.0 included) requires `^24.22.3 || >=26.13.1`; the plugin code itself requires Node `>=20.11` and runs inside DSH's bundled runtime (measured `node 24.22.3` on Desktop).
+- **Node**: `engines.node` is `>=24.9`; the plugin still uses `node:*` built-in modules only and runs inside DSH's bundled runtime (measured `node 24.22.3` on Desktop).
 - **Tool registry**: uses `ctx.tools.register(tool)`; does not use the removed `register(tool, { when })` API.
 - **Bundle row**: the `cordis.patch.yml` row uses the package's own name and does not depend on the 0.2.3-alpha.2 profile package-override change.
 - **Client**: React 19 compatible (only `React.createElement`); `useTheme`, responsive and document standard props are injected by the host, and the plugin never constructs them.
@@ -139,7 +141,10 @@ Compatibility notes:
 - **WebServer**: a 0.3.0 `WebRoute.handler` additionally receives the `Peer` WebServer already admitted; the settings API trusts that `Peer` instead of verifying credentials twice. 0.2.x passes no `Peer`, and there `connection.admit()` inside the handler performs the Host/Origin fence and browser-credential check. Both paths fail closed: with neither a `Peer` nor a connection service, no data is served.
 - **Loopback classification**: the settings API registers only when `webServer.host` is loopback, using the same rule as the host's `isLoopbackHost()` — `127.0.0.0/8`, `::1` (including `0:0:0:0:0:0:0:1` and `::0.0.0.1` spellings) and IPv4-mapped forms such as `::ffff:127.0.0.1`, with an optional `%zone`. Non-loopback binds such as `0.0.0.0` and `::` are skipped.
 - **Commands**: `ctx.commands.register({ name, description, input, handler })` returns `{ kind: 'success' | 'error', text }` from `handler`, matching the 0.3.0 `CommandResult`.
-- **Schemastery**: the vendored `3.18.5` implements `~standard`, so 0.3.0's `Config.listConfigs` projects the schema into a complete form (`status: "schema"`, no `limitations`); volatile fields keep using `loader/volatile-update` for live edits.
+- **Schemastery**: the vendored copy matches the host version (schemastery `3.20.1` / cosmokit `1.10.1`, implementing `~standard`), so 0.3.0's `Config.listConfigs` projects the schema into a complete form (`status: "schema"`, no `limitations`); volatile fields keep using `loader/volatile-update` for live edits.
+- **Persistent shells**: in 0.3.0-rc.4 `bash` (`@deepseek-ai/dsh-tool-bash-persistent`) and `pwsh` (`@deepseek-ai/dsh-tool-pwsh-persistent`) declare a definition description containing “persistent”, and the PTY keeps its own current directory. The guard detects that from `exec.definition.description` (case-insensitive) and treats it exactly like the legacy `terminal_send` / `bash_persistent` / `pwsh_persistent` names under `persistentShellCommits`.
+- **Execution hosts**: a non-empty `ToolExecution.host` means the call runs on another machine; the guard denies recognised commit/push calls (log `deny reason=remote-host`) instead of scanning the wrong repository.
+- **Loose-schema projection**: all 25 fields are `Schema.any().default(...)` and keep `.volatile()`; `Config.listConfigs` therefore projects them as `any` (the settings page is the plugin's own React section and does not depend on that projection).
 
 ## Blocking & approval scenarios
 
@@ -151,12 +156,13 @@ The plugin asks the DSH approval panel for a decision, or blocks the command, in
 | Write-then-commit in one call | A commit that follows `Set-Content` / `echo >` / `Out-File` / `cp` / `npm` / `node` / `git checkout` — any step that creates or restores files — is treated as an incomplete scan and asks for approval, because that content does not exist on disk yet when the guard scans. |
 | `git push` | Computes the actual range of commits/objects, scans per-commit diffs, messages and tag-object messages; supports remotes, multiple/wildcard refspecs, `--force`, `--all`, `--mirror`, `--delete`. |
 | `gh repo sync` | Scans like a push when a local repository exists; without a local repository there is nothing to scan, so it passes. |
-| First push | Asks once whether to scan the whole repository first; approving adds a `--full-tree` scan of all tracked files in `HEAD`. |
+| First push | Asks once whether to scan the whole repository first; approving adds a `--full-tree` scan of all tracked files in `HEAD`. Under `approval: never` it neither asks nor records the repository (so a later session asks again) and only scans this push's diff. |
 | `--dry-run` / `-n` | Uploads nothing, so it passes without friction. |
 | Incomplete scan | Dynamic commit messages (`-F -`, command substitution), skipped large files or exceeded limits mark the scan incomplete; approval is required by default. |
 | Unresolvable repository | `cd $repo`, `GIT_DIR`, a non-repository directory: denied by default; use `git -C` / `workdir`, or set `unresolvedRepo: allow`. |
-| Persistent terminal | `terminal_send` has no observable cwd: commits/pushes are denied by default; use one-shot pwsh/bash with `workdir`, or set `persistentShellCommits: allow`. |
-| No approval channel | With policy `never` or an unavailable approval channel the guard fails closed: matches block the command. |
+| Persistent shell | DSH 0.3 `bash` / `pwsh` are persistent sessions (definition contains `persistent`), and so is `terminal_send`: they have no observable cwd, so commits/pushes are denied by default; set `persistentShellCommits: allow` to accept a best-effort scan of the session directory. |
+| Remote execution host | A call with `exec.host` (non-local) cannot inspect the repository on that machine: denied, with `deny reason=remote-host` in the log. |
+| No approval channel | With an unavailable approval channel the guard fails closed: matches block the command. Under policy `never` the panel never shows the request, and the denial says approval is disabled (`approval: never`) and suggests switching the preset or maintaining the whitelist file by hand. |
 
 Typical approval: unapproved findings → the approval panel lists rule/masked/file/identity → approve allows this command and records the findings in the whitelist named by `approvalScope`; reject/cancel blocks the command. End-to-end (requires approval policy `ask`):
 
@@ -166,7 +172,7 @@ Typical approval: unapproved findings → the approval panel lists rule/masked/f
 
 ## Configuration reference
 
-Configuration is edited in the profile's `cordis.patch.yml` `config:` block or the DSH plugin settings form. The schema in `lib/schema.mjs` validates enums/types at load time; invalid values fail instead of silently falling back.
+Configuration is edited in the profile's `cordis.patch.yml` `config:` block or the DSH plugin settings form. `lib/schema.mjs` performs **loose validation only** (every field is `Schema.any().default(...)`), so the Loader never refuses to mount the plugin because of a typo (that would otherwise leave the profile with no guard at all). Real value validation and fallback live in `lib/config.mjs`: invalid enums/types/numbers fall back to the documented default and write `config.warning <field> …` to the plugin log (also mirrored through `ctx.logger.warn`).
 
 ### Whitelist scopes
 
@@ -201,7 +207,7 @@ Identity = `sha256(rule id + matched value)` truncated to 16 hex chars: the same
 | `interceptPush` | `true` | Check `git push` / `gh repo sync` |
 | `fullScanOnFirstPush` | `ask` | `ask` / `always` / `never` |
 | `unresolvedRepo` | `deny` | Policy when a commit/push is recognised but the repo cannot be located: `deny` / `allow` |
-| `persistentShellCommits` | `deny` | Commits/pushes in a persistent terminal: `deny` / `allow` |
+| `persistentShellCommits` | `deny` | Commits/pushes inside a persistent shell (0.3's `bash`/`pwsh` and `terminal_send`): `deny` / `allow` |
 | `whitelistOnApprove` | `true` | Add approved findings to the whitelist automatically |
 | `requireApprovalOnIncompleteScan` | `true` | Require approval for incomplete scans |
 | `approvalScope` | `global` | Where approvals are remembered: `global` / `project` / `session` |
@@ -209,7 +215,7 @@ Identity = `sha256(rule id + matched value)` truncated to 16 hex chars: the same
 | `projectWhitelistEnabled` | `true` | Enable project-scoped whitelists |
 | `trustProjectWhitelist` | `true` | Trust repository-authored allow entries; when false only project revokes apply |
 | `disableRules` | `[]` | Built-in rule ids to disable |
-| `extraRules` | `[]` | Custom rules `{id,label,pattern,flags,severity,mask,capture}` |
+| `extraRules` | `[]` | Custom rules `{id,label,pattern,flags,severity,mask,capture,precheck}`; `precheck` is a case-insensitive literal substring gate (skip the regex unless the line can contain it) and works since 0.6.0 (it used to be dropped) |
 | `ignorePaths` | lock files/build output | Additional ignore globs |
 | `whitelistFile` | `<state dir>/whitelist.json` | Global whitelist (default `~/.dsh/push-privacy-guard/whitelist.json`; `$DSH_HOME` moves the root); relative paths resolve against the state dir, absolute paths stay |
 | `repoStateFile` | `<state dir>/repos.json` | Repository initialisation state (default `~/.dsh/push-privacy-guard/repos.json`) |
@@ -251,10 +257,17 @@ The plugin talks to the user through these surfaces; all of them show masked val
 1. **DSH approval panel** (primary): guard and the `privacy_guard` tool call `ctx.approval.request()`. The panel shows rule/masked/file/identity (or the guard's finding list); approve/reject/cancel decides whether the command runs. Policy `never` always fails closed.
 2. **`/privacy-guard` command**: user-only surface for inspecting `pending`, allowing/revoking, clearing, scanning and repository resets; it never becomes a model message.
 3. **`privacy_guard` tool**: lets the assistant perform allow/revoke from the conversation; writes require a second approval, which suits requests such as “allow the latest finding for this project”.
-4. **Graphical Settings section**: DSH client (Web GUI or desktop client) **Settings → Privacy Guard**. It is a React component registered in `settings.section` (no iframe) that shows runtime status, live-editable plugin configuration (per-field validation, an unsaved-changes indicator and Discard changes), recent blocked findings with one-click allow-to-global/project, and global/project whitelist tables (remove/clear). The project area takes a repository path and manages its project file. Being part of the host UI, it follows DSH's light/dark theme and interface language.
+4. **Graphical Settings section**: DSH client (Web GUI or desktop client) **Settings → Privacy Guard**. It is a React component registered in `settings.section` (no iframe) that shows runtime status, live-editable plugin configuration (per-field validation, an unsaved-changes indicator, Discard changes and Reset to defaults), recent blocked findings with one-click allow-to-global/project, and global/project whitelist tables (remove/clear). The project area takes a repository path and manages its project file. Being part of the host UI, it follows DSH's light/dark theme and interface language.
 5. **Manual file editing**: `~/.dsh/push-privacy-guard/whitelist.json` and project whitelist files may be edited by hand (masked/identity entries only) and apply immediately; project paths must stay inside the repository root.
 
-The settings API first passes the host's connection authentication (on 0.3.0+ the WebServer admits the request and passes its `Peer`; on 0.2.x the handler calls `connection.admit()`, doing the Host/Origin fence plus the signed browser/API cookie check): unauthenticated requests get 401. The page is a same-origin React component and sends the custom `x-privacy-guard: 1` header with every request, which a cross-site form or navigation cannot forge; mutations additionally check `Origin`. The route is registered only when the Host `webServer` binds loopback, and the API never returns plaintext. Configuration saves go through the DSH `configEditor` into the profile and apply live for `volatile` fields. Session-scoped allow decisions still belong to a conversation because the settings section has no session context.
+The settings API first passes the host's connection authentication (on 0.3.0+ the WebServer admits the request and passes its `Peer`; on 0.2.x the handler calls `connection.admit()`, doing the Host/Origin fence plus the signed browser/API cookie check): unauthenticated requests get 401. The page is a same-origin React component and sends the custom `x-privacy-guard: 1` header with every request, which a cross-site form or navigation cannot forge; mutations additionally check `Origin`. The route is registered only when the Host `webServer` binds loopback, and the API never returns plaintext.
+
+Configuration saves go through the DSH `configEditor` into the profile and apply live for `volatile` fields:
+
+- **Revision check**: a save carries the field snapshot the page rendered (`base`). If any live field differs from `base` — another window, another process, or a hand-edited `cordis.patch.yml` — the API answers `409 {ok:false, error:'conflict', fields, values}` without writing. The page then re-reads the state, keeps the user's draft, and says “the configuration changed elsewhere; the page was refreshed — review it and confirm again”.
+- **Reset to defaults**: the Reset to defaults button (with a confirm) calls `reset-config`, which runs `configEditor.edit(entry, (current, inherited) => ({ ...inherited }))`. `dsh-config-editor` deletes this profile's `config` override when the returned value is deep-equal to the inherited layer (see `replaceConfig`), so the effect is “inherit again”, not “write a copy of the defaults”.
+
+Session-scoped allow decisions still belong to a conversation because the settings section has no session context.
 
 ## Known limitations
 
@@ -262,19 +275,51 @@ The settings API first passes the host's connection authentication (on 0.3.0+ th
 - **Only content about to enter git is checked**: unstaged/untracked files that will not be committed are not scanned; the push range is estimated from local git data without network access.
 - **Command parsing is shallow**: only one level of `bash -c` / `pwsh -Command` is parsed; variable concatenation, aliases, and indirect execution such as `node deploy.mjs` are not recognised.
 - **A write followed by a commit in the same call can only fail closed**: the check runs before the shell does, so files created by `Set-Content`, `node build.mjs`, `git checkout`, and similar steps do not exist yet while the scan runs. The plugin therefore treats such a commit as an incomplete scan and asks for approval (`requireApprovalOnIncompleteScan: true`). To get a real scan, split it into two calls: write the files first, then commit in a separate call. Writers placed after the commit do not affect it.
-- **Persistent terminals are denied by default**: the real cwd of `terminal_send` is not observable; set `persistentShellCommits: allow` if needed (at your own risk) or use one-shot tools with `workdir`.
+- **Persistent shells are denied by default**: `terminal_send` and DSH 0.3's `bash` / `pwsh` (definition contains `persistent`) are persistent sessions whose real cwd is not observable; set `persistentShellCommits: allow` if needed (best-effort scan of the `ctx.workingDirectory` session directory, at your own risk).
+- **Remote execution hosts are not inspected**: with `exec.host` set the plugin cannot read the repository on that machine and always denies; run the commit/push on the local host.
 - **Unresolvable repositories are denied by default**: `cd $repo`, `GIT_DIR`, non-repository directories; use `git -C <absolute path>` / `workdir`, or set `unresolvedRepo: allow`.
 - **force push / mirror**: multiple and wildcard refspecs plus tag objects are covered; remote history overwritten by a force push and remote refs deleted by `--mirror` are not re-scanned.
 - **The first full scan only sees tracked files in `HEAD`**: secrets deleted from older commits are not rediscovered; files above `maxFileBytes` are skipped and mark the scan incomplete (approval required by default).
 - **Messages reused by `git commit -C/-c/--fixup`** are not re-scanned at commit time (the push scan usually covers them; with `interceptPush:false` this is residual risk).
 - **The rule set is not omniscient**: high-entropy strings, custom internal formats and binary content may be missed; rules are configurable, and any regex approach can produce false positives and false negatives.
+- **`assigned-secret` is a heuristic**: only a quoted right-hand side, or letters+digits, or a long mixed-case token counts as a literal; an unquoted, all-lowercase, digit-free low-entropy value such as `password: my-super-secret-value` can be missed (quoting it restores the finding). Keeping quoted literals reportable is preferred over flagging `token: string`, `getToken()` or `config.apiKey`.
 - **The whitelist files are the trust boundary**: any principal that can write the global/project whitelist or call the approval service directly (a full-access model, another plugin, a configuration that points state at the workspace) can pre-seed entries and “self-authorise”. Keep state in the user directory and restrict write permissions. Project allow entries authored by the repository are trusted by default; set `trustProjectWhitelist:false` to ignore them.
+- **The loose schema has a cost**: a misspelled or mistyped field no longer blocks the plugin from loading, it falls back to the default and logs `config.warning`; without watching the log, a configuration mistake is silently corrected.
 - **State file location**: `whitelistFile`, `repoStateFile` and `logFile` default to the user-level state directory `~/.dsh/push-privacy-guard/` (`$DSH_HOME` moves the root) instead of the plugin package, so upgrading or reinstalling the npm package no longer wipes the whitelist, first-push records or logs. All three can still point at another stable directory; never point state at the workspace or the package directory.
 - **Session decisions are in-memory only**: they are lost when DSH restarts or the plugin reloads; when the host exposes no stable session id, session operations fail closed instead of sharing a bucket.
 - **Concurrent multi-process writes** are only serialised inside one process; running several DSH processes at once can overwrite each other's whitelist changes.
 - **The plugin does not clean repositories**: it only blocks/allows; it never deletes already-committed sensitive data or rewrites history.
-- **Graphical settings section**: the settings API is registered only when Host `webServer` binds loopback (`127.0.0.0/8`, `::1`, and mapped forms such as `::ffff:127.0.0.1`; non-loopback binds are skipped to avoid LAN exposure). The API trusts the `Peer` WebServer already admitted on 0.3.0+ instead of verifying credentials twice, and falls back to host `connection.admit()` on older releases; unauthenticated requests get 401. If the client bundle is not loaded, restart DSH or use commands/conversation.
-- **i18n and tests**: the settings section uses the DSH locale (Chinese/English); command/tool replies are still hard-coded Chinese. CI covers Node unit/integration tests but not automated approval-UI validation inside a real DSH process. Vendored Schemastery is 3.18.5 while the host is 3.19.0.
+- **Graphical settings section**: the settings API is registered only when Host `webServer` binds loopback (`127.0.0.0/8`, `::1`, and mapped forms such as `::ffff:127.0.0.1`; non-loopback binds are skipped to avoid LAN exposure), and the page then says “this deployment does not expose the plugin settings API (loopback addresses only)” instead of a generic load error. The API trusts the `Peer` WebServer already admitted on 0.3.0+ instead of verifying credentials twice, and falls back to host `connection.admit()` on older releases; unauthenticated requests get 401. If the client bundle is not loaded, restart DSH or use commands/conversation.
+- **i18n and tests**: the settings section uses the DSH locale (Chinese/English); command/tool replies are still hard-coded Chinese while the guard's model-facing denial text is English. CI covers Node unit/integration tests but not automated approval-UI validation inside a real DSH process. The vendored Schemastery/cosmokit match the host versions (`3.20.1` / `1.10.1`; only schemastery's cosmokit import is rewritten to `vendor/cosmokit`).
+
+## Publishing and index maintenance
+
+The plugin market index (`market/index.json`) is generated from the **npm registry** — it is registry-driven: the script reads the published-version packument and lists every published, non-deprecated version that declares `dsh.bundle`, together with its `engines.dsh`. The index itself installs from npm.
+
+The order is fixed, and **never edit `market/index.json` by hand**:
+
+```powershell
+npm publish                 # publish to the registry first
+npm run market:index        # then regenerate market/index.json from the registry
+git add market && git commit -m "chore: refresh market index"
+```
+
+The reverse order is unsafe: the script refuses to advertise a `package.json` version the registry does not serve (unless `MARKET_INDEX_ALLOW_UNPUBLISHED=1` is set). `market/icon.svg` is copied by the same script; commit it too.
+
+## Changelog
+
+### 0.6.0
+
+- **Fixed** (P1) `assigned-secret` / `assigned-secret-zh` false positives: `token: string`, `const token = getToken()`, `apiKey = config.apiKey`, `password = hash(input)` and `clientSecret = req.headers.authorization` no longer produce findings, while real literals (quoted, letters+digits, long mixed-case tokens) still do; a masked value already reported by a more specific rule on the same line is no longer duplicated.
+- **Fixed** (P1) the first-push “scan the whole repository?” question is no longer permanently downgraded under approval policy `never`: nothing is asked or persisted, this push is diff-scanned, and a later interactive session asks again.
+- **Improved** (P2) all 25 `lib/schema.mjs` fields are loose `Schema.any().default(...)` (descriptions and `.volatile()` kept), so the Loader no longer refuses to mount the plugin over a configuration typo; fallback and warnings moved to `lib/config.mjs`.
+- **Improved** (P2) DSH 0.3 persistent shells are recognised: when the `bash` / `pwsh` definition description contains `persistent`, the call follows `persistentShellCommits` (legacy `terminal_send` names still work).
+- **Improved** (P2) `extraRules[].precheck` is no longer dropped (string literal gate works; invalid types are dropped with a warning).
+- **Improved** (P2) settings page: saves carry a revision snapshot and a concurrent change answers `409 conflict` with a re-confirm prompt (the draft is kept); a new Reset to defaults button removes this profile's overrides through `configEditor.edit(entry, (current, inherited) => ({ ...inherited }))`.
+- **Improved** (P2) a non-loopback deployment shows “this deployment does not expose the plugin settings API (loopback only)” in both languages instead of a generic error.
+- **Improved** (P2) commit/push calls targeting a remote execution host (`exec.host`) fail closed with `deny reason=remote-host`.
+- **Improved** (P2) under `approval: never` the denial text and the `privacy_guard` tool failure explain that approval is disabled and the panel cannot lift the block.
+- **Compatibility**: `engines.dsh` is now `^0.3.0-rc.4` and `engines.node` is `>=24.9`; 0.2.x users should stay on 0.5.3.
 
 ## Community & marketplaces
 

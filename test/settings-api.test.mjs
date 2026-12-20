@@ -45,13 +45,13 @@ function makeConfig() {
   )
 }
 
-function makeCtx(edits = [], { authenticated = true } = {}) {
+function makeCtx(edits = [], { authenticated = true, inherited = {} } = {}) {
   return {
     get(name) {
       if (name === 'configEditor') {
         return {
-          edit: async (_entry, change) => {
-            edits.push(change({}))
+          edit: async (entry, change) => {
+            edits.push({ entry, next: change({}, { ...inherited }) })
           },
         }
       }
@@ -136,7 +136,7 @@ test('the settings API saves only declared volatile fields through the config ed
   })
   assert.equal(saved.status, 200)
   assert.equal(saved.json.ok, true)
-  assert.deepEqual(edits[0], { enabled: false, approvalScope: 'project', maxApprovalItems: 25 })
+  assert.deepEqual(edits[0].next, { enabled: false, approvalScope: 'project', maxApprovalItems: 25 })
 
   const invalid = await invoke(handler, {
     method: 'POST',
@@ -149,6 +149,77 @@ test('the settings API saves only declared volatile fields through the config ed
     body: { action: 'save-config', values: { unknownField: true } },
   })
   assert.equal(unknown.status, 400)
+})
+
+test('the settings API refuses a save built on a stale revision', async () => {
+  const config = makeConfig()
+  const edits = []
+  const handler = createApiHandler({ ctx: makeCtx(edits), config, rules: [] })
+
+  // The page reads a revision, then saves based on exactly that revision.
+  const status = await invoke(handler)
+  const base = {}
+  for (const field of status.json.fields) base[field.key] = field.value
+  const saved = await invoke(handler, {
+    method: 'POST',
+    body: { action: 'save-config', values: { enabled: false }, base },
+  })
+  assert.equal(saved.status, 200)
+  assert.equal(edits.length, 1)
+
+  // Another writer changed the profile between the read and the save.
+  config.approvalScope = 'project'
+  const stale = await invoke(handler, {
+    method: 'POST',
+    body: { action: 'save-config', values: { enabled: true }, base },
+  })
+  assert.equal(stale.status, 409)
+  assert.equal(stale.json.ok, false)
+  assert.equal(stale.json.error, 'conflict')
+  assert.deepEqual(stale.json.fields, ['approvalScope'])
+  assert.equal(stale.json.values.approvalScope, 'project')
+  assert.equal(edits.length, 1, 'a conflicting save must not write anything')
+})
+
+test('conflicts compare numbers and booleans across form and config types', async () => {
+  const { findConfigConflicts, liveConfigValues } = await import('../lib/settings-api.mjs')
+  const config = makeConfig()
+  const base = liveConfigValues(config)
+  // The page posts inputs as strings; that is not a conflict.
+  base.maxApprovalItems = String(base.maxApprovalItems)
+  base.gitTimeoutMs = String(base.gitTimeoutMs)
+  assert.deepEqual(findConfigConflicts(config, base), [])
+  base.enabled = false
+  assert.deepEqual(findConfigConflicts(config, base).map(field => field.key), ['enabled'])
+  assert.deepEqual(findConfigConflicts(config, undefined), [], 'an old client without base keeps working')
+})
+
+test('reset-config writes the inherited config back through the editor', async () => {
+  const config = makeConfig()
+  const edits = []
+  const inherited = { enabled: false, approvalScope: 'project' }
+  const handler = createApiHandler({ ctx: makeCtx(edits, { inherited }), config, rules: [] })
+  const result = await invoke(handler, { method: 'POST', body: { action: 'reset-config' } })
+  assert.equal(result.status, 200)
+  assert.equal(result.json.ok, true)
+  assert.deepEqual(edits[0].next, inherited)
+  assert.equal(edits[0].entry.id, 'push-privacy-guard')
+
+  // A host whose profile exposes no ConfigEditor: the page must say so instead
+  // of pretending the reset worked.
+  const unsupported = createApiHandler({
+    ctx: {
+      get(name) {
+        if (name === 'webServer') return { protocol: 'http:' }
+        if (name === 'connection') return { admit: () => ({ peer: { id: 'test-peer' } }) }
+        return undefined
+      },
+    },
+    config,
+    rules: [],
+  })
+  const failed = await invoke(unsupported, { method: 'POST', body: { action: 'reset-config' } })
+  assert.equal(failed.status, 501)
 })
 
 test('the settings API allows only pending items and projects must resolve to a real repository', async () => {

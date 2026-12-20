@@ -110,12 +110,26 @@ function compareVersions(left, right) {
   return 0
 }
 
-/** Evaluate the simple `>=lower <upper` range shape `engines.dsh` declares. */
+/** Expand the caret form the way npm does: `^0.3.0-rc.4` = `>=0.3.0-rc.4 <0.4.0-0`. */
+function expandComparator(comparator) {
+  const match = /^\^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/.exec(comparator)
+  if (match === null) return [comparator]
+  const major = Number(match[1])
+  const minor = Number(match[2])
+  const patch = Number(match[3])
+  const lower = `${major}.${minor}.${patch}${match[4] === undefined ? '' : `-${match[4]}`}`
+  if (major > 0) return [`>=${lower}`, `<${major + 1}.0.0-0`]
+  if (minor > 0) return [`>=${lower}`, `<0.${minor + 1}.0-0`]
+  return [`>=${lower}`, `<0.0.${patch + 1}-0`]
+}
+
+/** Evaluate the `^` / `>=lower <upper` range shape `engines.dsh` declares. */
 function satisfiesRange(range, version) {
   return String(range)
     .trim()
     .split(/\s+/)
     .filter(Boolean)
+    .flatMap(expandComparator)
     .every(comparator => {
       const match = /^(>=|<=|>|<|=)?(.+)$/.exec(comparator)
       const bound = compareVersions(version, match[2])
@@ -134,15 +148,17 @@ function satisfiesRange(range, version) {
     })
 }
 
-test('engines.dsh covers the DSH 0.3 line and refuses unverified 0.4 releases', () => {
+test('engines.dsh pins the verified DSH 0.3 line and refuses unverified 0.4 releases', () => {
   const manifest = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
   const range = manifest.engines.dsh
+  assert.equal(range, '^0.3.0-rc.4', '0.6.0 supports exactly the verified 0.3 line')
+  assert.equal(manifest.engines.node, '>=24.9')
   // DSH evaluates this range with semver's `includePrerelease`, so a prerelease
   // inside the range is a genuinely supported version.
-  for (const supported of ['0.2.2-rc.1', '0.2.2', '0.2.3-rc.2', '0.3.0-rc.1', '0.3.0', '0.3.9']) {
+  for (const supported of ['0.3.0-rc.4', '0.3.0-rc.5', '0.3.0', '0.3.1-rc.1', '0.3.9']) {
     assert.equal(satisfiesRange(range, supported), true, `${supported} must be a supported DSH version`)
   }
-  for (const refused of ['0.2.1', '0.2.2-alpha.1', '0.4.0-rc.1', '0.4.0']) {
+  for (const refused of ['0.2.2', '0.2.2-rc.1', '0.3.0-rc.3', '0.4.0-rc.1', '0.4.0']) {
     assert.equal(satisfiesRange(range, refused), false, `${refused} must be refused until it is verified`)
   }
 })

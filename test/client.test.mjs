@@ -73,7 +73,7 @@ test('the client registers exactly one in-app settings section', () => {
   const [entry] = registered
   assert.equal(entry.options.name, 'settings.section')
   assert.equal(entry.options.id, 'push-privacy-guard')
-  assert.equal(entry.options.order, 200)
+  assert.equal(entry.options.order, 80)
   assert.equal(entry.options.label(), 'label')
   // Inserting a host-served page would land here again; the UI guidelines
   // require a React slot component instead.
@@ -292,4 +292,60 @@ test('the API helper always sends the custom client header', async () => {
   } finally {
     globalThis.fetch = original
   }
+})
+
+test('the save payload carries the revision the page rendered', () => {
+  const { exports } = mount()
+  const { baseValues, draftValues } = exports.__settings
+  const fields = [
+    { key: 'enabled', type: 'boolean', value: true },
+    { key: 'maxApprovalItems', type: 'number', value: 25 },
+    { key: 'approvalScope', type: 'enum', value: 'global' },
+  ]
+  const draft = { enabled: false, maxApprovalItems: '40', approvalScope: 'project' }
+  // `base` is what the Host reported, `values` is what the user edited.
+  assert.deepEqual(baseValues(fields), { enabled: true, maxApprovalItems: 25, approvalScope: 'global' })
+  assert.deepEqual(draftValues(fields, draft), { enabled: false, maxApprovalItems: '40', approvalScope: 'project' })
+})
+
+test('a conflict response is recognisable and keeps the draft', () => {
+  const { exports } = mount()
+  const { isConflictFailure } = exports.__settings
+  assert.equal(isConflictFailure({ status: 409 }), true)
+  assert.equal(isConflictFailure({ status: 200, payload: { ok: false, error: 'conflict' } }), true)
+  assert.equal(isConflictFailure({ status: 400, message: 'nope' }), false)
+  assert.equal(isConflictFailure(undefined), false)
+  // The page handles the conflict by refreshing and re-reading, not by
+  // overwriting the draft.
+  const source = SOURCE.slice(SOURCE.indexOf('if (isConflictFailure(failure))'))
+  assert.match(source.slice(0, 400), /load\(cwd, \{ reseed: false \}\)/)
+  assert.match(source.slice(0, 400), /configConflict/)
+})
+
+test('a deployment without the settings routes gets its own explanation', () => {
+  const { exports } = mount()
+  const { isSettingsApiUnavailable } = exports.__settings
+  // The routes only register on a loopback DSH web server.
+  assert.equal(isSettingsApiUnavailable({ status: 404, message: 'HTTP 404' }), true)
+  assert.equal(isSettingsApiUnavailable({ status: 405 }), true)
+  assert.equal(isSettingsApiUnavailable({ status: 200, invalid: true }), true, 'an HTML page is not this API')
+  assert.equal(isSettingsApiUnavailable({ status: 400, message: 'nope' }), false)
+  assert.equal(isSettingsApiUnavailable({ status: 500 }), false)
+  const { zh, en } = exports.__settings
+  for (const dict of [zh, en]) {
+    assert.match(dict.apiUnavailable, /设置接口|settings API/)
+    assert.match(dict.apiUnavailable, /回环|loopback/i)
+  }
+})
+
+test('the configuration card offers reset-to-defaults with a confirmation', () => {
+  const { exports } = mount()
+  const { zh, en } = exports.__settings
+  assert.equal(typeof zh.resetConfig, 'string')
+  assert.equal(typeof en.resetConfig, 'string')
+  assert.equal(typeof zh.confirmResetConfig, 'string')
+  assert.equal(typeof en.confirmResetConfig, 'string')
+  assert.match(SOURCE, /action: 'reset-config'/)
+  assert.match(SOURCE, /t\('confirmResetConfig'\)/)
+  assert.match(SOURCE, /t\('resetConfig'\)/)
 })

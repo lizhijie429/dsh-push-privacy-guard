@@ -10,18 +10,20 @@ import { createPrivacyTool, registerPrivacyTool } from '../lib/tool.mjs'
 const DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'privacy-tool-'))
 const config = normalizeConfig({}, path.join(DIR, 'plugin'))
 
-function makeCtx(outcomes = ['allowed-once']) {
+function makeCtx(outcomes = ['allowed-once'], { policy } = {}) {
   const requests = []
   return {
     requests,
     get(name) {
       if (name !== 'approval') return undefined
-      return {
+      const service = {
         request: async request => {
           requests.push(request)
           return outcomes.length > 1 ? outcomes.shift() : outcomes[0]
         },
       }
+      if (policy !== undefined) service.config = { policy }
+      return service
     },
   }
 }
@@ -122,4 +124,18 @@ test('session mutations fail closed without a session id', async () => {
   assert.equal(value.ok, false)
   assert.match(value.text, /session id/)
   assert.equal(ctx.requests.length, 0)
+})
+
+test('a mutation rejected under approval: never explains the disabled panel', async () => {
+  rememberPending('tool-session', [
+    { identity: 'c1c2c3c4c5c6c7c8', ruleId: 'openai-key', label: 'OpenAI API Key', masked: 'sk-c…34', file: 'a.ts' },
+  ])
+  const before = sessionEntries('tool-session').length
+  const ctx = makeCtx(['rejected'], { policy: 'never' })
+  const tool = createPrivacyTool({ ctx, config })
+  const value = await tool.execute({ action: 'allow', scope: 'session', target: 'last' }, exec)
+  assert.equal(value.ok, false)
+  assert.match(value.text, /approval: never/)
+  assert.match(value.text, /切换审批预设/)
+  assert.equal(sessionEntries('tool-session').length, before)
 })

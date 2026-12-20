@@ -75,6 +75,24 @@ test('extraRules keeps valid entries and warns about invalid ones', () => {
   assert.equal(config.warnings.length, 3)
 })
 
+test('extraRules keeps a string precheck and drops a non-string one', () => {
+  const config = normalizeConfig(
+    {
+      extraRules: [
+        { id: 'tenant-id', pattern: 'TENANT_[A-Z0-9]{8}', precheck: '  TENANT_  ' },
+        { id: 'no-precheck', pattern: 'X+', precheck: 42 },
+        { id: 'empty-precheck', pattern: 'Y+', precheck: '   ' },
+      ],
+    },
+    STATE_DIR,
+  )
+  const byId = Object.fromEntries(config.extraRules.map(rule => [rule.id, rule]))
+  assert.equal(byId['tenant-id'].precheck, 'TENANT_')
+  assert.equal('precheck' in byId['no-precheck'], false)
+  assert.equal('precheck' in byId['empty-precheck'], false)
+  assert.ok(config.warnings.some(message => message.includes('precheck must be a string')))
+})
+
 test('ignorePaths adds defaults and user entries, rejecting non-strings', () => {
   const config = normalizeConfig({ ignorePaths: ['**/fixtures/**', 7] }, STATE_DIR)
   assert.ok(config.ignorePaths.includes('**/fixtures/**'))
