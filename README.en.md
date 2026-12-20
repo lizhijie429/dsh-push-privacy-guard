@@ -1,6 +1,7 @@
 # dsh-push-privacy-guard
 
 [![npm](https://img.shields.io/npm/v/dsh-push-privacy-guard.svg)](https://www.npmjs.com/package/dsh-push-privacy-guard)
+[![release](https://img.shields.io/github/v/tag/lizhijie429/dsh-push-privacy-guard?label=release&logo=github)](https://github.com/lizhijie429/dsh-push-privacy-guard/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![DSH](https://img.shields.io/badge/DSH-%E2%89%A50.3.0--rc.4-6f42c1)](https://github.com/deepseek-ai/deepseek-harness)
 [![Plugin Market](https://img.shields.io/badge/DSH%20Plugin%20Market-index-brightgreen)](https://github.com/lizhijie429/dsh-push-privacy-guard/blob/main/market/index.json)
