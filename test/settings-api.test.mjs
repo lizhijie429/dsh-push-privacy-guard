@@ -302,6 +302,7 @@ test('the package ships an in-app React settings section, not a host-served page
   assert.equal(manifest.dsh.client.platform, 'web')
   assert.equal(manifest.dsh.client.immediately, true)
   assert.ok(manifest.dsh.client.inject.includes('@deepseek-ai/dsh-client-ui-settings'))
+  assert.ok(manifest.dsh.client.inject.includes('@deepseek-ai/dsh-client-ui-primitives'))
   // The page calls ctx.locale.bind/register; the client module table must order
   // the locale package before this entry.
   assert.ok(manifest.dsh.client.inject.includes('@deepseek-ai/dsh-client-locale'))

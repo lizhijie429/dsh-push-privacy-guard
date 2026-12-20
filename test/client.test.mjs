@@ -29,8 +29,13 @@ function loadClientModule(reactOverride) {
   new Function('window', SOURCE)(window)
   assert.ok(registration, 'client bundle must register a module')
   assert.equal(registration.id, 'dsh-push-privacy-guard')
+  const primitives = {
+    Menu: function DshMenu() { return null },
+    IconChevronDownOutlineRegular: function DshChevronDown() { return null },
+  }
   const exports = registration.factory(specifier => {
     if (specifier === 'react') return reactOverride ?? makeReact()
+    if (specifier === '@deepseek-ai/dsh-client-ui-primitives/client') return primitives
     throw new Error(`unexpected require: ${specifier}`)
   })
   return exports
@@ -227,24 +232,26 @@ test('inputs and selects follow the DSH settings control styling', () => {
   const input = css.match(/\.pg-input \{[^}]*\}/)
   assert.ok(input, 'the page must style text inputs')
   assert.match(input[0], /border: 0\.5px solid var\(--dsw-alias-border-l4/)
-  const select = css.match(/select\.pg-input \{[^}]*\}/)
-  assert.ok(select, 'the page must style native selects')
-  assert.match(select[0], /appearance: none/)
+  const select = css.match(/\.pg-select \{[^}]*\}/)
+  assert.ok(select, 'the page must style the select trigger')
   assert.match(select[0], /--dsw-alias-bg-module-platform/)
   assert.match(select[0], /border-radius: var\(--dsw-radius-md/)
-  assert.match(select[0], /background-image: url\("data:image\/svg\+xml/)
   const control = css.match(/\.pg-row-control \{[^}]*\}/)
   assert.ok(control, 'the page must lay out its field controls')
   assert.match(control[0], /justify-content: flex-end/)
 })
 
-test('select hover follows the DSH General Settings interactive background', () => {
+test('select popups use the shared DSH Menu primitive, not a native select', () => {
+  assert.match(SOURCE, /require\('@deepseek-ai\/dsh-client-ui-primitives\/client'\)/)
+  assert.match(SOURCE, /h\(\s*Menu,/)
+  assert.match(SOURCE, /selectedId: value/)
+  assert.match(SOURCE, /'aria-haspopup': 'menu'/)
+  assert.doesNotMatch(SOURCE, /select\.pg-input/)
   const match = SOURCE.match(/const CSS = `([\s\S]*?)`/)
   assert.ok(match, 'the page must ship its stylesheet')
-  const hover = match[1].match(/select\.pg-input:hover:not\(:disabled\) \{[^}]*\}/)
+  const hover = match[1].match(/\.pg-select:hover:not\(:disabled\) \{[^}]*\}/)
   assert.ok(hover, 'the page must style the select hover state')
   assert.match(hover[0], /--dsw-alias-interactive-bg-hover/)
-  assert.equal(hover[0].includes('--dsw-specific-selector'), false)
 })
 
 test('the settings cards and field groups stack one block per row', () => {

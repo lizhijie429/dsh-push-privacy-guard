@@ -18,6 +18,7 @@ window.__ModuleLoader__.load({
   id: 'dsh-push-privacy-guard',
   factory(require) {
     const React = require('react')
+    const { Menu, IconChevronDownOutlineRegular } = require('@deepseek-ai/dsh-client-ui-primitives/client')
     const h = React.createElement
 
     /** Locale namespace of this page's copy. */
@@ -291,11 +292,12 @@ window.__ModuleLoader__.load({
 .pg-input:hover:not(:disabled) { border-color: var(--dsw-alias-border-l3, rgba(127, 127, 127, 0.48)); }
 .pg-input:focus-visible { border-color: var(--dsw-alias-state-business-primary, #4176e6); outline: 2px solid var(--dsw-alias-state-business-primary, #4176e6); outline-offset: 1px; }
 .pg-input[aria-invalid="true"] { border-color: var(--dsw-alias-state-error-primary, #d9534f); }
-select.pg-input { width: auto; max-width: 100%; height: 36px; padding: 0 38px 0 14px; border: 0; border-radius: var(--dsw-radius-md, 12px); background-color: var(--dsw-alias-bg-module-platform, #f5f6f7); background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 14 14' fill='none'%3E%3Cpath d='M3.5 5.25L7 8.75L10.5 5.25' stroke='%2381858C' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 14px center; background-size: 14px 14px; font-size: 14px; line-height: 22px; cursor: pointer; appearance: none; -webkit-appearance: none; }
-select.pg-input:hover:not(:disabled) { background-color: var(--dsw-alias-interactive-bg-hover, var(--dsw-alias-bg-module-platform, #f5f6f7)); }
-select.pg-input:focus-visible { border: 0; outline: 2px solid var(--dsw-alias-state-business-primary, #4176e6); outline-offset: 1px; }
-select.pg-input[aria-invalid="true"] { box-shadow: inset 0 0 0 1px var(--dsw-alias-state-error-primary, #d9534f); }
-.pg-input option { background: var(--dsw-alias-bg-layer-1, #fff); color: var(--dsw-alias-label-primary, #0f1115); }
+.pg-select { display: inline-flex; align-items: center; gap: 12px; height: 36px; padding: 0 14px; border: 0; border-radius: var(--dsw-radius-md, 12px); background: var(--dsw-alias-bg-module-platform, #f5f6f7); color: var(--dsw-alias-label-primary, inherit); font: inherit; font-size: 14px; line-height: 22px; white-space: nowrap; cursor: pointer; }
+.pg-select:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover, var(--dsw-alias-bg-module-platform, #f5f6f7)); }
+.pg-select:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary, #4176e6); outline-offset: 1px; }
+.pg-select[aria-invalid="true"] { box-shadow: inset 0 0 0 1px var(--dsw-alias-state-error-primary, #d9534f); }
+.pg-select-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.pg-select-chevron { flex: none; }
 .pg-input:disabled { opacity: 0.6; cursor: not-allowed; }
 .pg-input--number { width: 120px; }
 .pg-textarea { height: auto; min-height: 72px; padding: 8px 10px; resize: vertical; }
@@ -847,7 +849,51 @@ select.pg-input[aria-invalid="true"] { box-shadow: inset 0 0 0 1px var(--dsw-ali
         ),
       )
 
-      function renderField(field) {
+      /**
+     * DSH General Settings-style select. Native <select> popups are drawn by
+     * the operating system and cannot adopt the DSH menu surface, so the trigger
+     * is a button and the open panel is the host's shared Menu primitive.
+     */
+    function SelectControl({ id, value, options, disabled, onChange, ariaInvalid, ariaDescribedby }) {
+      const [open, setOpen] = React.useState(false)
+      React.useEffect(() => {
+        if (disabled) setOpen(false)
+      }, [disabled])
+      const selected = options.find(option => option.id === value) ?? options[0]
+      return h(
+        Menu,
+        {
+          open,
+          onClose: () => setOpen(false),
+          portal: true,
+          align: 'end',
+          selectedId: value,
+          items: options,
+          onSelect: next => {
+            setOpen(false)
+            if (next !== value) onChange(next)
+          },
+          anchor: h(
+            'button',
+            {
+              id,
+              type: 'button',
+              className: 'pg-select',
+              disabled,
+              'aria-haspopup': 'menu',
+              'aria-expanded': open ? 'true' : 'false',
+              'aria-invalid': ariaInvalid,
+              'aria-describedby': ariaDescribedby,
+              onClick: () => setOpen(current => !current),
+            },
+            h('span', { className: 'pg-select-label' }, selected?.label ?? String(value ?? '')),
+            h(IconChevronDownOutlineRegular, { size: 14, className: 'pg-select-chevron', 'aria-hidden': 'true' }),
+          ),
+        },
+      )
+    }
+
+    function renderField(field) {
         const id = `privacy-guard-${field.key}`
         const value = draft[field.key]
         const fieldError = errors[field.key]
@@ -865,21 +911,15 @@ select.pg-input[aria-invalid="true"] { box-shadow: inset 0 0 0 1px var(--dsw-ali
             onChange: event => update(field.key, event.target.checked),
           })
         } else if (field.type === 'enum') {
-          control = h(
-            'select',
-            {
-              id,
-              className: 'pg-input',
-              value: value ?? '',
-              disabled: busy,
-              'aria-invalid': fieldError === undefined ? undefined : 'true',
-              'aria-describedby': errorId,
-              onChange: event => update(field.key, event.target.value),
-            },
-            (field.options || []).map(option =>
-              h('option', { key: option, value: option }, t(`option_${option}`)),
-            ),
-          )
+          control = h(SelectControl, {
+            id,
+            value: value ?? '',
+            options: (field.options || []).map(option => ({ id: option, label: t(`option_${option}`) })),
+            disabled: busy,
+            ariaInvalid: fieldError === undefined ? undefined : 'true',
+            ariaDescribedby: errorId,
+            onChange: next => update(field.key, next),
+          })
         } else if (field.type === 'number') {
           control = h('input', {
             id,
