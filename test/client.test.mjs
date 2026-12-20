@@ -50,7 +50,10 @@ function mount() {
     },
     slots: {
       inject(name, callback) {
-        assert.equal(name, 'settings.section')
+        assert.ok(
+          name === 'settings.section' || name === 'settings.section.icon',
+          `unexpected slot inject: ${name}`,
+        )
         return callback()
       },
       register(options, component) {
@@ -66,15 +69,24 @@ function mount() {
   return { exports, registered, dictionaries }
 }
 
-test('the client registers exactly one in-app settings section', () => {
+test('the client registers one in-app settings section and its navigation icon', () => {
   const { exports, registered, dictionaries } = mount()
   assert.deepEqual(exports.inject, ['slots', 'locale'])
-  assert.equal(registered.length, 1)
-  const [entry] = registered
+  assert.equal(registered.length, 2)
+  const entry = registered.find(item => item.options.name === 'settings.section')
+  const icon = registered.find(item => item.options.name === 'settings.section.icon')
+  assert.ok(entry, 'settings.section contribution')
+  assert.ok(icon, 'settings.section.icon contribution')
   assert.equal(entry.options.name, 'settings.section')
   assert.equal(entry.options.id, 'push-privacy-guard')
   assert.equal(entry.options.order, 80)
   assert.equal(entry.options.label(), 'label')
+  assert.equal(icon.options.id, 'push-privacy-guard', 'the icon id must match the section id')
+  const rendered = icon.component({ size: 22, active: true })
+  assert.equal(rendered.type, 'span')
+  assert.equal(rendered.props.style.width, 22)
+  assert.match(rendered.props.dangerouslySetInnerHTML.__html, /<svg/)
+  assert.match(rendered.props.dangerouslySetInnerHTML.__html, /viewBox="0 0 36 36"/)
   // Inserting a host-served page would land here again; the UI guidelines
   // require a React slot component instead.
   assert.doesNotMatch(SOURCE, /<iframe/)
@@ -96,7 +108,7 @@ test('the settings navigation keeps the restored plugin name', () => {
 
 test('the page renders its hero and loading state without a DOM', () => {
   const { registered } = mount()
-  const component = registered[0].component
+  const component = registered.find(item => item.options.name === 'settings.section').component
   const element = component({ close() {} })
   // The registered outlet is a thin wrapper that binds the localized `t`;
   // render the page it returns, the way the slot owner would.
@@ -159,7 +171,7 @@ test('the page renders its ready state with config, pending and allowlist data',
     },
     effect: effect => effect(),
   })
-  let element = registered[0].component({ close() {} })
+  let element = registered.find(item => item.options.name === 'settings.section').component({ close() {} })
   while (element !== null && typeof element === 'object' && typeof element.type === 'function') {
     element = element.type(element.props)
   }

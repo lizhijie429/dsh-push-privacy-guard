@@ -319,6 +319,7 @@ git add market && git commit -m "chore: refresh market index"
 - **改进**（P2）非回环部署的设置页显示「当前部署未开放本插件的设置接口（仅回环地址可用）」中英提示，而不是泛化错误。
 - **改进**（P2）远程执行主机（`exec.host`）上的 commit/push fail-closed 拒绝，日志 `deny reason=remote-host`。
 - **改进**（P2）`approval: never` 时拒绝文案与 `privacy_guard` 工具失败文案说明“当前会话审批被禁用，无法在面板中放行”。
+- **改进**（P3）设置导航注册 `settings.section.icon`（与分栏同 id），使用插件 `icon.svg` 的盾牌图形，并随激活态调整不透明度。
 - **兼容性**：`engines.dsh` 改为 `^0.3.0-rc.4`，`engines.node` 改为 `>=24.9`；0.2.x 用户请停留在 0.5.3。
 
 ## 社区与市场

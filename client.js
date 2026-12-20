@@ -23,6 +23,12 @@ window.__ModuleLoader__.load({
     /** Locale namespace of this page's copy. */
     const NS = 'settings.push-privacy-guard'
 
+    /**
+     * Settings-navigation artwork: the same shield as `icon.svg`, scaled to the
+     * box the shell provides (the shell owns the button and the label).
+     */
+    const SECTION_ICON = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 36" width="100%" height="100%" fill="none" aria-hidden="true"><defs><linearGradient id="ppg-shield-nav" x1="18" y1="6" x2="18" y2="30" gradientUnits="userSpaceOnUse"><stop stop-color="#7AC2FF"/><stop offset="1" stop-color="#4A65E8"/></linearGradient></defs><path d="M18 6L28.5 9.5V17.2C28.5 23.1 24.08 28.4 18 30C11.92 28.4 7.5 23.1 7.5 17.2V9.5L18 6Z" fill="url(#ppg-shield-nav)"/><circle cx="18" cy="16.1" r="2.15" fill="#FFFFFF"/><path d="M17.1 17.8H18.9L19.62 21.7C19.69 22.03 19.43 22.34 19.09 22.34H16.91C16.57 22.34 16.31 22.03 16.38 21.7L17.1 17.8Z" fill="#FFFFFF"/></svg>`
+
     /** Masked status API served by the host plugin. */
     const API = '/privacy-guard/api'
 
@@ -1201,6 +1207,29 @@ window.__ModuleLoader__.load({
       ctx.effect(
         () => ctx.locale.register(NS, { zh, en }),
         'push-privacy-guard: settings dictionaries',
+      )
+      // Settings navigation icon: the shell renders the button/label and asks
+      // for this artwork with `{ size, active }`; the id must equal the
+      // `settings.section` id, otherwise the shell keeps its default glyph.
+      ctx.effect(
+        () =>
+          ctx.slots.inject('settings.section.icon', () =>
+            ctx.slots.register(
+              { name: 'settings.section.icon', id: 'push-privacy-guard' },
+              ({ size = 18, active = false } = {}) =>
+                h('span', {
+                  'aria-hidden': 'true',
+                  style: {
+                    display: 'inline-flex',
+                    width: size,
+                    height: size,
+                    opacity: active ? 1 : 0.72,
+                  },
+                  dangerouslySetInnerHTML: { __html: SECTION_ICON },
+                }),
+            ),
+          ),
+        'push-privacy-guard: settings section icon',
       )
       ctx.effect(
         () =>
