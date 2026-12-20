@@ -24,10 +24,11 @@ window.__ModuleLoader__.load({
     const NS = 'settings.push-privacy-guard'
 
     /**
-     * Settings-navigation artwork: the same shield as `icon.svg`, scaled to the
-     * box the shell provides (the shell owns the button and the label).
+     * Settings-navigation artwork: the DSH outline shield. The market row keeps
+     * the full-colour plugin icon; this monochrome glyph only paints the
+     * settings rail and inherits the shell's current text colour.
      */
-    const SECTION_ICON = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 36" width="100%" height="100%" fill="none" aria-hidden="true"><defs><linearGradient id="ppg-shield-nav" x1="18" y1="6" x2="18" y2="30" gradientUnits="userSpaceOnUse"><stop stop-color="#7AC2FF"/><stop offset="1" stop-color="#4A65E8"/></linearGradient></defs><path d="M18 6L28.5 9.5V17.2C28.5 23.1 24.08 28.4 18 30C11.92 28.4 7.5 23.1 7.5 17.2V9.5L18 6Z" fill="url(#ppg-shield-nav)"/><circle cx="18" cy="16.1" r="2.15" fill="#FFFFFF"/><path d="M17.1 17.8H18.9L19.62 21.7C19.69 22.03 19.43 22.34 19.09 22.34H16.91C16.57 22.34 16.31 22.03 16.38 21.7L17.1 17.8Z" fill="#FFFFFF"/></svg>`
+    const SECTION_ICON = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="100%" height="100%" fill="none" stroke-width="1.3" aria-hidden="true"><path vector-effect="non-scaling-stroke" d="M6.80132 2.14853C7.70663 1.80917 8.70422 1.80919 9.60952 2.14859L14.1296 3.84317V7.11961C14.1296 11.6089 10.7615 13.5975 8.20543 14.5779C5.64931 13.5975 2.28052 11.6089 2.28052 7.11961V3.84317L6.80132 2.14853Z" stroke="currentColor" stroke-linejoin="round"></path></svg>`;
 
     /** Masked status API served by the host plugin. */
     const API = '/privacy-guard/api'
@@ -1231,7 +1232,6 @@ select.pg-input[aria-invalid="true"] { box-shadow: inset 0 0 0 1px var(--dsw-ali
                     display: 'inline-flex',
                     width: size,
                     height: size,
-                    opacity: active ? 1 : 0.72,
                   },
                   dangerouslySetInnerHTML: { __html: SECTION_ICON },
                 }),

@@ -308,6 +308,11 @@ The reverse order is unsafe: the script refuses to advertise a `package.json` ve
 
 ## Changelog
 
+### 0.6.2
+
+- **Settings navigation artwork**: the Settings sidebar now uses the DSH outline shield SVG at 16×16 with `currentColor` and the DSH 1.3px stroke. Gradients, fills and the custom inactive opacity were removed so the shell owns active/inactive colour.
+- **Plugin-row and marketplace artwork is unchanged**: the full-colour shield remains the marketplace/plugin identity.
+
 ### 0.6.0
 
 - **Fixed** (P1) `assigned-secret` / `assigned-secret-zh` false positives: `token: string`, `const token = getToken()`, `apiKey = config.apiKey`, `password = hash(input)` and `clientSecret = req.headers.authorization` no longer produce findings, while real literals (quoted, letters+digits, long mixed-case tokens) still do; a masked value already reported by a more specific rule on the same line is no longer duplicated.

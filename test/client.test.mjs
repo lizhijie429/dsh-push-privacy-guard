@@ -85,8 +85,12 @@ test('the client registers one in-app settings section and its navigation icon',
   const rendered = icon.component({ size: 22, active: true })
   assert.equal(rendered.type, 'span')
   assert.equal(rendered.props.style.width, 22)
-  assert.match(rendered.props.dangerouslySetInnerHTML.__html, /<svg/)
-  assert.match(rendered.props.dangerouslySetInnerHTML.__html, /viewBox="0 0 36 36"/)
+  assert.equal(rendered.props.style.opacity, undefined, 'the shell owns active/inactive icon colour')
+  const iconHtml = rendered.props.dangerouslySetInnerHTML.__html
+  assert.match(iconHtml, /<svg/)
+  assert.match(iconHtml, /viewBox="0 0 16 16"/)
+  assert.match(iconHtml, /stroke="currentColor"/)
+  assert.doesNotMatch(iconHtml, /linearGradient|fill="url\(/)
   // Inserting a host-served page would land here again; the UI guidelines
   // require a React slot component instead.
   assert.doesNotMatch(SOURCE, /<iframe/)
