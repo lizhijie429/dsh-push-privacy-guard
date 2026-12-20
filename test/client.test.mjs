@@ -205,15 +205,29 @@ test('every literal translation key used by the page exists in both dictionaries
   }
 })
 
-test('the stylesheet only references published alias theme tokens', () => {
+test('the stylesheet only references published DSH theme tokens', () => {
   const match = SOURCE.match(/const CSS = `([\s\S]*?)`/)
   assert.ok(match, 'the page must ship its stylesheet')
   const tokens = [...match[1].matchAll(/var\((--[a-z0-9-]+)/gi)].map(entry => entry[1])
   assert.equal(tokens.length > 0, true)
   for (const token of tokens) {
-    assert.match(token, /^--dsw-alias-/, `${token} is not a published DSH theme token`)
+    assert.match(token, /^--dsw-(?:alias|specific)-/, `${token} is not a published DSH theme token`)
   }
   assert.equal(match[1].includes('--dsw-color-'), false)
+})
+
+test('inputs and selects follow the DSH settings control styling', () => {
+  const match = SOURCE.match(/const CSS = `([\s\S]*?)`/)
+  assert.ok(match, 'the page must ship its stylesheet')
+  const css = match[1]
+  const input = css.match(/\.pg-input \{[^}]*\}/)
+  assert.ok(input, 'the page must style text inputs')
+  assert.match(input[0], /border: 0\.5px solid var\(--dsw-alias-border-l4/)
+  const select = css.match(/select\.pg-input \{[^}]*\}/)
+  assert.ok(select, 'the page must style native selects')
+  assert.match(select[0], /appearance: none/)
+  assert.match(select[0], /--dsw-specific-selector/)
+  assert.match(select[0], /background-image: url\("data:image\/svg\+xml/)
 })
 
 test('the settings cards and field groups stack one block per row', () => {
