@@ -67,8 +67,15 @@ export function apply(ctx, rawConfig) {
     }
     for (const message of config.warnings) warn(message)
 
-    const rules = compileRules(config)
-    const guard = createGuard({ ctx, config, rules, log })
+    // Keep one mutable matcher array: disableRules/extraRules are live fields,
+    // so the existing guard (which captured this array) must see rule updates
+    // without a remount.
+    const rules = []
+    rules.push(...compileRules(config))
+    // The guard and auxiliary services receive a stable forwarding logger. The
+    // concrete sink is replaced when a volatile logFile update arrives.
+    const logLine = line => log(line)
+    const guard = createGuard({ ctx, config, rules, log: logLine })
 
     // The loader commits `.volatile()` config changes into the running entry
     // without remounting; refresh the normalized snapshot in place so the
@@ -76,8 +83,11 @@ export function apply(ctx, rawConfig) {
     const reloadVolatileConfig = () => {
       try {
         const next = normalizeConfig(rawConfig, stateDir)
-        for (const message of next.warnings) warn(message)
+        const previousLogFile = config.logFile
         Object.assign(config, next)
+        rules.splice(0, rules.length, ...compileRules(config))
+        if (config.logFile !== previousLogFile) log = createLog(config.logFile)
+        for (const message of next.warnings) warn(message)
         log(
           `config.volatile-update enabled=${config.enabled} commit=${config.interceptCommit} push=${config.interceptPush} fullScan=${config.fullScanOnFirstPush}`,
         )
@@ -122,11 +132,11 @@ export function apply(ctx, rawConfig) {
       if (typeof ctx.on === 'function') ctx.on('dispose', off)
     }
 
-    registerCommands(ctx, config, log)
+    registerCommands(ctx, config, logLine)
 
     const registerTool = () => {
       try {
-        return registerPrivacyTool(ctx, { config, log })
+        return registerPrivacyTool(ctx, { config, log: logLine })
       } catch (error) {
         log(`tool.register-failed ${safeMessage(error)}`)
         return () => {}
@@ -138,7 +148,7 @@ export function apply(ctx, rawConfig) {
       registerTool()
     }
 
-    registerSettingsWeb(ctx, { config, rules, log })
+    registerSettingsWeb(ctx, { config, rules, log: logLine })
 
     if (typeof ctx.effect === 'function') {
       ctx.effect(() => () => log('plugin.disposed'), 'push-privacy-guard: lifecycle')

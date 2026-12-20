@@ -24,7 +24,7 @@ Core capabilities:
 - **General Settings-aligned controls**: labels stay left-aligned while text inputs, checkboxes and content-sized selects share a right edge; selects use the shared DSH Menu primitive, so their rounded popup, selected check, hover treatment and keyboard navigation match General Settings.
 - **Fail closed**: once a commit/push is recognised, scan errors, timeouts, failed git queries and unavailable approval all block the command; an unlocatable repository, a persistent shell whose cwd cannot be known, and a call on a remote execution host (`exec.host`) are denied by default, and a failed initialization installs a minimal fallback that denies commit/push (unless `enabled:false` is explicit).
 - **Approval-policy aware**: reads the session approval policy (`approval.overrideOf(session)` → deployment default `approval.config.policy` → `ask`). Under `never`, DSH rejects every ask before any answerer sees it; the plugin never treats that as “the user declined”: the first-push full-scan question is not persisted (the repository is asked again later) and only this push's diff is scanned, while denial text (English, model-facing) and `privacy_guard` tool failures (Chinese) explain that approval is disabled.
-- **Native DSH configuration**: exports a Cordis `Config` (Schemastery); switches, modes, limits and paths are `.volatile()` and apply live from the settings page. All 25 fields are deliberately loose `Schema.any().default(...)`, so a typo or wrong type can never make the Loader refuse to mount the plugin (which would leave the profile with no privacy guard at all); value validation and fallback live in `lib/config.mjs`, which falls back to the documented default and logs `config.warning`. Zero runtime dependencies (Node `node:*` built-ins only; Schemastery is vendored under the MIT license).
+- **Native DSH configuration**: exports a Cordis `Config` (Schemastery); all 25 fields are `.volatile()` and apply live, and the settings page exposes all 25 (including advanced rule/path/limit fields; `extraRules` uses a JSON textarea and list fields accept newline/comma-separated values). All fields are deliberately loose `Schema.any().default(...)`, so a typo or wrong type can never make the Loader refuse to mount the plugin (which would leave the profile with no privacy guard at all); value validation and fallback live in `lib/config.mjs`, which falls back to the documented default and logs `config.warning`. Zero runtime dependencies (Node `node:*` built-ins only; Schemastery is vendored under the MIT license).
 
 How it works:
 
@@ -146,7 +146,7 @@ Compatibility notes:
 - **Schemastery**: the vendored copy matches the host version (schemastery `3.20.1` / cosmokit `1.10.1`, implementing `~standard`), so 0.3.0's `Config.listConfigs` projects the schema into a complete form (`status: "schema"`, no `limitations`); volatile fields keep using `loader/volatile-update` for live edits.
 - **Persistent shells**: in 0.3.0-rc.4 `bash` (`@deepseek-ai/dsh-tool-bash-persistent`) and `pwsh` (`@deepseek-ai/dsh-tool-pwsh-persistent`) declare a definition description containing “persistent”, and the PTY keeps its own current directory. The guard detects that from `exec.definition.description` (case-insensitive) and treats it exactly like the legacy `terminal_send` / `bash_persistent` / `pwsh_persistent` names under `persistentShellCommits`.
 - **Execution hosts**: a non-empty `ToolExecution.host` means the call runs on another machine; the guard denies recognised commit/push calls (log `deny reason=remote-host`) instead of scanning the wrong repository.
-- **Loose-schema projection**: all 25 fields are `Schema.any().default(...)` and keep `.volatile()`; `Config.listConfigs` therefore projects them as `any` (the settings page is the plugin's own React section and does not depend on that projection).
+- **Loose-schema projection**: all 25 fields are `Schema.any().default(...)` and keep `.volatile()`; `Config.listConfigs` therefore projects them as `any` (the settings page is the plugin's own React section and does not depend on that projection). Rule and logger updates are applied to the running guard through the live mutable rule set and a forwarding logger.
 
 ## Blocking & approval scenarios
 
@@ -264,7 +264,7 @@ The plugin talks to the user through these surfaces; all of them show masked val
 
 The settings API first passes the host's connection authentication (on 0.3.0+ the WebServer admits the request and passes its `Peer`; on 0.2.x the handler calls `connection.admit()`, doing the Host/Origin fence plus the signed browser/API cookie check): unauthenticated requests get 401. The page is a same-origin React component and sends the custom `x-privacy-guard: 1` header with every request, which a cross-site form or navigation cannot forge; mutations additionally check `Origin`. The route is registered only when the Host `webServer` binds loopback, and the API never returns plaintext.
 
-Configuration saves go through the DSH `configEditor` into the profile and apply live for `volatile` fields:
+Configuration saves go through the DSH `configEditor` into the profile and apply live. The settings page exposes all 25 fields, including `disableRules`, `extraRules` (JSON textarea), `ignorePaths`, all path fields and all scan limits; rule and logger changes update the running guard without a remount:
 
 - **Revision check**: a save carries the field snapshot the page rendered (`base`). If any live field differs from `base` — another window, another process, or a hand-edited `cordis.patch.yml` — the API answers `409 {ok:false, error:'conflict', fields, values}` without writing. The page then re-reads the state, keeps the user's draft, and says “the configuration changed elsewhere; the page was refreshed — review it and confirm again”.
 - **Reset to defaults**: the Reset to defaults button (with a confirm) calls `reset-config`, which runs `configEditor.edit(entry, (current, inherited) => ({ ...inherited }))`. `dsh-config-editor` deletes this profile's `config` override when the returned value is deep-equal to the inherited layer (see `replaceConfig`), so the effect is “inherit again”, not “write a copy of the defaults”.
@@ -309,6 +309,13 @@ git add market && git commit -m "chore: refresh market index"
 The reverse order is unsafe: the script refuses to advertise a `package.json` version the registry does not serve (unless `MARKET_INDEX_ALLOW_UNPUBLISHED=1` is set). `market/icon.svg` is copied by the same script; commit it too.
 
 ## Changelog
+
+### 0.6.5
+
+- Fixed trustProjectWhitelist=false: only repository allow entries are ignored; explicit project revokes remain effective.
+- Fixed volatile logFile updates: the live logger switches to the new destination immediately.
+- Improved the settings page to expose all 25 fields with JSON/list validation, including advanced rule, path and limit fields.
+- Improved disableRules, extraRules and ignorePaths as genuine volatile fields with live rule rebuilds.
 
 ### 0.6.4
 

@@ -162,3 +162,48 @@ test('engines.dsh pins the verified DSH 0.3 line and refuses unverified 0.4 rele
     assert.equal(satisfiesRange(range, refused), false, `${refused} must be refused until it is verified`)
   }
 })
+
+
+test('a volatile logFile update switches the live logger without remounting', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'privacy-live-log-'))
+  const first = path.join(dir, 'first.log')
+  const second = path.join(dir, 'nested', 'second.log')
+  const listeners = new Map()
+  const effects = []
+  const ctx = {
+    on(event, listener) {
+      const list = listeners.get(event) ?? []
+      list.push(listener)
+      listeners.set(event, list)
+      return () => {}
+    },
+    effect(callback) {
+      effects.push(callback())
+      return () => {}
+    },
+    get() {
+      return undefined
+    },
+    logger: { warn() {} },
+  }
+  const logFile = { value: first, get() { return this.value } }
+  apply(ctx, {
+    enabled: true,
+    logFile,
+    whitelistFile: path.join(dir, 'whitelist.json'),
+    repoStateFile: path.join(dir, 'repos.json'),
+    disableRules: [],
+    extraRules: [],
+    ignorePaths: [],
+  })
+  assert.match(fs.readFileSync(first, 'utf8'), /plugin\.mounted/)
+
+  logFile.value = second
+  for (const listener of listeners.get('loader/volatile-update')) listener({ paths: ['logFile'] })
+  assert.equal(fs.existsSync(second), true, 'the new log destination is created immediately')
+  assert.match(fs.readFileSync(second, 'utf8'), /config\.volatile-update/)
+  assert.equal(fs.readFileSync(first, 'utf8').includes('config.volatile-update'), false)
+
+  for (const disposer of effects) if (typeof disposer === 'function') disposer()
+  fs.rmSync(dir, { recursive: true, force: true })
+})

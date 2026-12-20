@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { DEFAULTS } from '../lib/config.mjs'
 
 const SOURCE = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
 
@@ -138,6 +139,8 @@ test('the page renders its ready state with config, pending and allowlist data',
     { key: 'approvalScope', type: 'enum', group: 'policy', value: 'global', options: ['global', 'project', 'session'] },
     { key: 'maxApprovalItems', type: 'number', group: 'limits', value: 25, min: 1, max: 100 },
     { key: 'projectWhitelistFile', type: 'string', group: 'project', value: '.dsh/whitelist.json' },
+    { key: 'ignorePaths', type: 'list', group: 'rules', value: ['**/dist/**'] },
+    { key: 'extraRules', type: 'json', group: 'rules', value: [] },
   ]
   const data = {
     ok: true,
@@ -191,6 +194,8 @@ test('the page renders its ready state with config, pending and allowlist data',
   // The number control renders the saved value and its bounds.
   assert.match(rendered, /"value":"25"/)
   assert.match(rendered, /"min":1/)
+  assert.match(rendered, /"type":"textarea"/)
+  assert.match(rendered, /group_rules/)
 })
 
 test('Chinese and English dictionaries expose the same keys', () => {
@@ -203,6 +208,14 @@ test('Chinese and English dictionaries expose the same keys', () => {
   }
 })
 
+test('every runtime config field has a localized settings label', () => {
+  const { dictionaries } = mount()
+  const { zh, en } = dictionaries[0].dict
+  for (const key of Object.keys(DEFAULTS)) {
+    assert.equal(typeof zh[`field_${key}`], 'string', `zh field_${key}`)
+    assert.equal(typeof en[`field_${key}`], 'string', `en field_${key}`)
+  }
+})
 test('every literal translation key used by the page exists in both dictionaries', () => {
   const { dictionaries } = mount()
   const { zh, en } = dictionaries[0].dict
@@ -277,35 +290,47 @@ test('draft values normalize API fields by type', () => {
     { key: 'gitTimeoutMs', type: 'number', value: 5000, min: 1000 },
     { key: 'approvalScope', type: 'enum', value: 'project', options: ['global', 'project'] },
     { key: 'projectWhitelistFile', type: 'string', value: '.dsh/whitelist.json' },
+    { key: 'ignorePaths', type: 'list', value: ['**/dist/**', '**/tmp/**'] },
+    { key: 'extraRules', type: 'json', value: [{ id: 'custom-x', pattern: 'XYZ' }] },
   ])
   assert.deepEqual(draft, {
     enabled: false,
     gitTimeoutMs: '5000',
     approvalScope: 'project',
     projectWhitelistFile: '.dsh/whitelist.json',
+    ignorePaths: '**/dist/**\n**/tmp/**',
+    extraRules: '[\n  {\n    "id": "custom-x",\n    "pattern": "XYZ"\n  }\n]',
   })
-  assert.deepEqual(GROUPS, ['basic', 'policy', 'project', 'limits'])
+  assert.deepEqual(GROUPS, ['basic', 'policy', 'project', 'rules', 'limits', 'advanced'])
 })
-
-test('validation and dirty tracking cover number bounds and required text', () => {
+test('validation and dirty tracking cover numbers, required text, lists and JSON', () => {
   const { exports } = mount()
   const { readDraft, countDraftChanges, validateDraft } = exports.__settings
   const fields = [
     { key: 'gitTimeoutMs', type: 'number', min: 1000, max: 120000, value: 5000 },
     { key: 'projectWhitelistFile', type: 'string', value: '.dsh/whitelist.json' },
+    { key: 'logFile', type: 'string', allowEmpty: true, value: '' },
+    { key: 'ignorePaths', type: 'list', value: [] },
+    { key: 'extraRules', type: 'json', array: true, itemType: 'rule', value: [] },
     { key: 'enabled', type: 'boolean', value: true },
   ]
   const pristine = readDraft(fields)
   assert.equal(countDraftChanges(fields, pristine, pristine), 0)
   const edited = { ...pristine, gitTimeoutMs: '10' }
   assert.equal(countDraftChanges(fields, edited, pristine), 1)
-  const invalid = validateDraft(fields, { ...pristine, gitTimeoutMs: '10', projectWhitelistFile: ' ' }, key => key)
+  const invalid = validateDraft(fields, { ...pristine, gitTimeoutMs: '10', projectWhitelistFile: ' ', extraRules: '{' }, key => key)
   assert.equal(invalid.ok, false)
   assert.equal(invalid.errors.gitTimeoutMs, 'range')
   assert.equal(invalid.errors.projectWhitelistFile, 'required')
+  assert.equal(invalid.errors.extraRules, 'invalidJson')
+  assert.equal(invalid.errors.logFile, undefined, 'empty advanced paths fall back to the state default')
   assert.equal(validateDraft(fields, pristine, key => key).ok, true)
+  assert.equal(validateDraft(fields, { ...pristine, extraRules: '{}' }, key => key).errors.extraRules, 'invalidArray')
+  assert.equal(
+    validateDraft(fields, { ...pristine, extraRules: '[{"id":"x"}]' }, key => key).errors.extraRules,
+    'invalidRule',
+  )
 })
-
 test('a preserved refresh picks up fields the Host added without touching edits', () => {
   const { exports } = mount()
   const { mergeMissingFields } = exports.__settings
@@ -351,13 +376,32 @@ test('the save payload carries the revision the page rendered', () => {
     { key: 'enabled', type: 'boolean', value: true },
     { key: 'maxApprovalItems', type: 'number', value: 25 },
     { key: 'approvalScope', type: 'enum', value: 'global' },
+    { key: 'ignorePaths', type: 'list', value: [] },
+    { key: 'extraRules', type: 'json', array: true, itemType: 'rule', value: [] },
   ]
-  const draft = { enabled: false, maxApprovalItems: '40', approvalScope: 'project' }
+  const draft = {
+    enabled: false,
+    maxApprovalItems: '40',
+    approvalScope: 'project',
+    ignorePaths: '**/dist/**',
+    extraRules: '[{"id":"custom-x","pattern":"XYZ"}]',
+  }
   // `base` is what the Host reported, `values` is what the user edited.
-  assert.deepEqual(baseValues(fields), { enabled: true, maxApprovalItems: 25, approvalScope: 'global' })
-  assert.deepEqual(draftValues(fields, draft), { enabled: false, maxApprovalItems: '40', approvalScope: 'project' })
+  assert.deepEqual(baseValues(fields), {
+    enabled: true,
+    maxApprovalItems: 25,
+    approvalScope: 'global',
+    ignorePaths: [],
+    extraRules: [],
+  })
+  assert.deepEqual(draftValues(fields, draft), {
+    enabled: false,
+    maxApprovalItems: 40,
+    approvalScope: 'project',
+    ignorePaths: ['**/dist/**'],
+    extraRules: [{ id: 'custom-x', pattern: 'XYZ' }],
+  })
 })
-
 test('a conflict response is recognisable and keeps the draft', () => {
   const { exports } = mount()
   const { isConflictFailure } = exports.__settings

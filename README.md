@@ -89,7 +89,7 @@ dsh plugin --profile web add dsh-push-privacy-guard
 | `maxApprovalItems` | `20` | 审批面板最多展示条数 |
 | `gitTimeoutMs` | `20000` | 单次 Git 命令超时 |
 
-完整字段、规则和自定义格式见包的 `lib/schema.mjs` 与设置页说明。配置也可写在 profile patch 的 `- id: push-privacy-guard` 下。
+设置页现在展示全部 25 项配置：基础/审批策略/项目白名单之外，还包含 `disableRules`、`extraRules`（JSON 文本）、`ignorePaths`、三个路径字段以及全部扫描上限。`trustProjectWhitelist=false` 只忽略仓库中的放行条目，项目级撤销仍然生效；修改日志、规则或忽略路径后会立即应用到运行中的守卫。完整字段和自定义格式见包的 `lib/schema.mjs`。配置也可写在 profile patch 的 `- id: push-privacy-guard` 下。
 
 ## 识别范围
 

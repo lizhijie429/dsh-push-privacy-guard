@@ -42,7 +42,7 @@ window.__ModuleLoader__.load({
     const CWD_KEY = 'pg.cwd'
 
     /** Configuration groups, in display order. */
-    const GROUPS = ['basic', 'policy', 'project', 'limits']
+    const GROUPS = ['basic', 'policy', 'project', 'rules', 'limits', 'advanced']
 
     const zh = {
       // Settings → navigation label. Keep this the plugin's display name: the
@@ -90,7 +90,9 @@ window.__ModuleLoader__.load({
       group_basic: '基础',
       group_policy: '审批与策略',
       group_project: '项目白名单',
+      group_rules: '规则与忽略',
       group_limits: '限制',
+      group_advanced: '高级路径',
       field_enabled: '启用插件',
       field_interceptCommit: '检查 git commit',
       field_interceptPush: '检查 git push / gh repo sync',
@@ -103,8 +105,23 @@ window.__ModuleLoader__.load({
       field_projectWhitelistFile: '项目白名单文件（相对仓库根）',
       field_projectWhitelistEnabled: '启用项目白名单',
       field_trustProjectWhitelist: '信任仓库自带的放行条目',
+      field_disableRules: '禁用的内置规则 ID',
+      field_extraRules: '自定义规则（JSON 数组）',
+      field_ignorePaths: '追加忽略 glob',
+      field_whitelistFile: '全局白名单文件（留空用默认状态路径）',
+      field_repoStateFile: '仓库状态文件（留空用默认状态路径）',
+      field_logFile: '日志文件（留空用默认状态路径）',
+      field_maxTotalBytes: '单次扫描总字节上限',
+      field_maxFileBytes: '单文件字节上限',
+      field_maxFiles: '文件数上限',
+      field_maxCommits: '提交/ref 数上限',
+      field_maxFindings: '命中条数上限',
       field_maxApprovalItems: '审批面板最多展示条数',
       field_gitTimeoutMs: '单次 git 超时（毫秒）',
+      invalidJson: 'JSON 格式无效。',
+      invalidArray: '必须是 JSON 数组。',
+      invalidRule: '每条自定义规则都必须包含非空的 id 和 pattern。',
+      invalidList: '列表条目必须是非空字符串。',
       option_ask: '询问',
       option_always: '总是',
       option_never: '从不',
@@ -198,7 +215,9 @@ window.__ModuleLoader__.load({
       group_basic: 'Basics',
       group_policy: 'Approvals and policy',
       group_project: 'Project allowlist',
+      group_rules: 'Rules and ignores',
       group_limits: 'Limits',
+      group_advanced: 'Advanced paths',
       field_enabled: 'Enable plugin',
       field_interceptCommit: 'Check git commit',
       field_interceptPush: 'Check git push / gh repo sync',
@@ -211,8 +230,23 @@ window.__ModuleLoader__.load({
       field_projectWhitelistFile: 'Project allowlist file (repo-relative)',
       field_projectWhitelistEnabled: 'Enable project allowlist',
       field_trustProjectWhitelist: 'Trust repository allow entries',
+      field_disableRules: 'Disabled built-in rule IDs',
+      field_extraRules: 'Custom rules (JSON array)',
+      field_ignorePaths: 'Additional ignored globs',
+      field_whitelistFile: 'Global whitelist file (empty uses the state default)',
+      field_repoStateFile: 'Repository-state file (empty uses the state default)',
+      field_logFile: 'Log file (empty uses the state default)',
+      field_maxTotalBytes: 'Total scan byte cap',
+      field_maxFileBytes: 'Per-file byte cap',
+      field_maxFiles: 'File-count cap',
+      field_maxCommits: 'Commit/ref cap',
+      field_maxFindings: 'Finding cap',
       field_maxApprovalItems: 'Max findings shown in approval',
       field_gitTimeoutMs: 'Git command timeout (ms)',
+      invalidJson: 'Invalid JSON.',
+      invalidArray: 'Expected a JSON array.',
+      invalidRule: 'Every custom rule needs a non-empty id and pattern.',
+      invalidList: 'List entries must be non-empty strings.',
       option_ask: 'Ask',
       option_always: 'Always',
       option_never: 'Never',
@@ -423,12 +457,27 @@ window.__ModuleLoader__.load({
       return /^HTTP (?:404|405)$/.test(String(failure?.message ?? ''))
     }
 
-    /** Turn API fields into editable draft values (numbers become strings). */
+    function splitListDraft(raw) {
+      if (Array.isArray(raw)) return raw.map(String).map(value => value.trim()).filter(Boolean)
+      return String(raw ?? '')
+        .split(/[\r\n,]+/)
+        .map(value => value.trim())
+        .filter(Boolean)
+    }
+
+    function parseJsonDraft(raw) {
+      if (typeof raw !== 'string') return raw
+      return JSON.parse(raw)
+    }
+
+    /** Turn API fields into editable draft values. */
     function readDraft(fields) {
       const draft = {}
       for (const field of fields || []) {
         if (field.type === 'boolean') draft[field.key] = field.value !== false
-        else if (field.type === 'number') draft[field.key] = field.value == null ? field.min ?? 0 : String(field.value)
+        else if (field.type === 'number') draft[field.key] = field.value == null ? String(field.min ?? 0) : String(field.value)
+        else if (field.type === 'list') draft[field.key] = Array.isArray(field.value) ? field.value.join('\n') : ''
+        else if (field.type === 'json') draft[field.key] = JSON.stringify(field.value ?? [], null, 2)
         else draft[field.key] = field.value == null ? '' : String(field.value)
       }
       return draft
@@ -441,10 +490,23 @@ window.__ModuleLoader__.load({
       return base
     }
 
+    /** Parse one draft field into the JSON-shaped value the Host expects. */
+    function draftValue(field, raw) {
+      if (field.type === 'boolean') return raw === true
+      if (field.type === 'number') {
+        const value = Number(raw)
+        if (!Number.isFinite(value)) throw new TypeError('invalid number')
+        return value
+      }
+      if (field.type === 'list') return splitListDraft(raw)
+      if (field.type === 'json') return parseJsonDraft(raw)
+      return String(raw ?? '').trim()
+    }
+
     /** Every editable field's draft value, as the Host expects them. */
     function draftValues(fields, draft) {
       const values = {}
-      for (const field of fields || []) values[field.key] = draft[field.key]
+      for (const field of fields || []) values[field.key] = draftValue(field, draft[field.key])
       return values
     }
 
@@ -494,8 +556,27 @@ window.__ModuleLoader__.load({
           const min = field.min ?? Number.NEGATIVE_INFINITY
           const max = field.max ?? Number.POSITIVE_INFINITY
           if (!Number.isInteger(number) || number < min || number > max) errors[field.key] = t('range')
-        } else if (field.type === 'string' && String(value ?? '').trim().length === 0) {
+        } else if (field.type === 'string' && field.allowEmpty !== true && String(value ?? '').trim().length === 0) {
           errors[field.key] = t('required')
+        } else if (field.type === 'list') {
+          if (splitListDraft(value).some(entry => entry.length === 0)) errors[field.key] = t('invalidList')
+        } else if (field.type === 'json') {
+          let parsed
+          try {
+            parsed = parseJsonDraft(value)
+          } catch {
+            errors[field.key] = t('invalidJson')
+            continue
+          }
+          if (field.array === true && !Array.isArray(parsed)) {
+            errors[field.key] = t('invalidArray')
+          } else if (field.itemType === 'rule' && parsed.some(rule =>
+            rule === null || typeof rule !== 'object' || Array.isArray(rule) ||
+            typeof rule.id !== 'string' || rule.id.trim().length === 0 ||
+            typeof rule.pattern !== 'string' || rule.pattern.length === 0,
+          )) {
+            errors[field.key] = t('invalidRule')
+          }
         }
       }
       return { errors, ok: Object.keys(errors).length === 0 }
@@ -929,6 +1010,20 @@ window.__ModuleLoader__.load({
             max: field.max,
             value: value ?? '',
             disabled: busy,
+            'aria-invalid': fieldError === undefined ? undefined : 'true',
+            'aria-describedby': errorId,
+            onChange: event => update(field.key, event.target.value),
+          })
+        } else if (field.type === 'list' || field.type === 'json') {
+          control = h('textarea', {
+            id,
+            className: 'pg-input pg-textarea',
+            rows: field.type === 'json' ? 7 : 4,
+            value: value ?? '',
+            disabled: busy,
+            spellCheck: false,
+            autoComplete: 'off',
+            placeholder: field.type === 'json' ? '[]' : '',
             'aria-invalid': fieldError === undefined ? undefined : 'true',
             'aria-describedby': errorId,
             onChange: event => update(field.key, event.target.value),

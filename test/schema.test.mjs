@@ -19,6 +19,9 @@ const VOLATILE_FIELDS = [
   'trustProjectWhitelist',
   'whitelistOnApprove',
   'requireApprovalOnIncompleteScan',
+  'disableRules',
+  'extraRules',
+  'ignorePaths',
   'whitelistFile',
   'repoStateFile',
   'logFile',
@@ -32,7 +35,7 @@ const VOLATILE_FIELDS = [
 ]
 
 /** Plain (remount-on-save) fields. */
-const PLAIN_FIELDS = ['disableRules', 'extraRules', 'ignorePaths']
+const PLAIN_FIELDS = []
 
 test('Config exposes a Schemastery standard schema and validates defaults', () => {
   assert.equal(Config['~standard'].vendor, 'schemastery')

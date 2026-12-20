@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { normalizeConfig } from '../lib/config.mjs'
+import { DEFAULTS, normalizeConfig } from '../lib/config.mjs'
 import { addApproved, loadWhitelist } from '../lib/whitelist.mjs'
 import { rememberPending } from '../lib/scopes.mjs'
 import {
@@ -123,21 +123,55 @@ test('the settings API returns masked status, config fields and pending items on
   assert.equal(ok.json.pending.length, 1)
   assert.ok(ok.json.fields.some(field => field.key === 'approvalScope'))
   assert.equal(ok.json.fields.length, CONFIG_FIELDS.length)
+  const fieldKeys = ok.json.fields.map(field => field.key).sort()
+  assert.equal(new Set(fieldKeys).size, Object.keys(DEFAULTS).length)
+  assert.deepEqual(fieldKeys, Object.keys(DEFAULTS).sort(), 'every runtime config field is editable')
   assert.match(ok.json.version, /^\d+\.\d+\.\d+/)
 })
 
-test('the settings API saves only declared volatile fields through the config editor', async () => {
+test('the settings API saves declared live fields, including advanced lists and JSON', async () => {
   const config = makeConfig()
   const edits = []
   const handler = createApiHandler({ ctx: makeCtx(edits), config, rules: [] })
   const saved = await invoke(handler, {
     method: 'POST',
-    body: { action: 'save-config', values: { enabled: false, approvalScope: 'project', maxApprovalItems: 25 } },
+    body: {
+      action: 'save-config',
+      values: {
+        enabled: false,
+        approvalScope: 'project',
+        maxApprovalItems: 25,
+        disableRules: ['email'],
+        ignorePaths: ['**/dist/**'],
+        extraRules: [{ id: 'custom-x', label: 'Custom X', pattern: 'XYZ' }],
+        whitelistFile: '',
+        logFile: '',
+        maxTotalBytes: 4096,
+      },
+    },
   })
   assert.equal(saved.status, 200)
   assert.equal(saved.json.ok, true)
-  assert.deepEqual(edits[0].next, { enabled: false, approvalScope: 'project', maxApprovalItems: 25 })
-
+  assert.deepEqual(edits[0].next, {
+    enabled: false,
+    approvalScope: 'project',
+    maxApprovalItems: 25,
+    disableRules: ['email'],
+    ignorePaths: ['**/dist/**'],
+    extraRules: [{
+      id: 'custom-x',
+      label: 'Custom X',
+      pattern: 'XYZ',
+      flags: '',
+      severity: 'high',
+      mask: 'secret',
+      capture: undefined,
+      custom: true,
+    }],
+    whitelistFile: '',
+    logFile: '',
+    maxTotalBytes: 4096,
+  })
   const invalid = await invoke(handler, {
     method: 'POST',
     body: { action: 'save-config', values: { approvalScope: 'nope' } },
@@ -151,6 +185,20 @@ test('the settings API saves only declared volatile fields through the config ed
   assert.equal(unknown.status, 400)
 })
 
+test('advanced config validation rejects malformed JSON, non-arrays and bad numbers', async () => {
+  const handler = createApiHandler({ ctx: makeCtx(), config: makeConfig(), rules: [] })
+  for (const values of [
+    { extraRules: '{' },
+    { extraRules: {} },
+    { extraRules: [{ id: 'x' }] },
+    { ignorePaths: [42] },
+    { maxFiles: 0 },
+  ]) {
+    const result = await invoke(handler, { method: 'POST', body: { action: 'save-config', values } })
+    assert.equal(result.status, 400, JSON.stringify(values))
+    assert.equal(result.json.ok, false)
+  }
+})
 test('the settings API refuses a save built on a stale revision', async () => {
   const config = makeConfig()
   const edits = []

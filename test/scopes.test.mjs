@@ -156,14 +156,23 @@ test('project allow flips an existing deny entry back to allow', async () => {
   assert.equal(loaded.denied.length, 0)
 })
 
-test('trustProjectWhitelist=false ignores repository allow entries', () => {
+test('trustProjectWhitelist=false ignores allow entries but keeps project revokes', () => {
   const root = path.join(DIR, 'repo-untrusted')
   fs.mkdirSync(path.join(root, '.dsh'), { recursive: true })
   fs.writeFileSync(
     path.join(root, '.dsh/privacy-guard-whitelist.json'),
-    JSON.stringify({ version: 1, entries: [entryForFinding(finding('0101010101010101'))] }),
+    JSON.stringify({
+      version: 1,
+      entries: [
+        entryForFinding(finding('0101010101010101')),
+        { ...entryForFinding(finding('0202020202020202')), allowed: false },
+      ],
+    }),
   )
   const loaded = loadProjectWhitelist(root, { ...config, trustProjectWhitelist: false })
-  assert.equal(loaded.allowed.length, 0)
+  assert.equal(loaded.allowed.length, 0, 'repository allow entries stay ignored')
+  assert.equal(loaded.denied.length, 1, 'repository revokes remain effective')
+  assert.equal(loaded.denied[0].identity, entryForFinding(finding('0202020202020202')).identity)
+  assert.equal(loaded.document.entries.length, 1, 'the effective document contains only revokes')
   assert.match(loaded.warning, /trustProjectWhitelist/)
 })
