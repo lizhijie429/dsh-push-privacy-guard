@@ -21,6 +21,7 @@ Core capabilities:
 - **First-push full scan**: asks once whether to scan all tracked files in `HEAD`; content ignored by `.gitignore` is naturally excluded.
 - **Three whitelist scopes**: global `~/.dsh/push-privacy-guard/whitelist.json`, repository project whitelist `.dsh/privacy-guard-whitelist.json` (project overrides global; `allowed:false` revokes), and in-memory session-only approvals. The whitelist stores masked values and identity hashes only, never plaintext.
 - **Four management surfaces**: DSH approval panel, `/privacy-guard` slash command, conversation-facing `privacy_guard` tool, and the graphical Settings section in the Web/desktop client (a React component that follows DSH's light/dark theme and UI language).
+- **General Settings-aligned controls**: labels stay left-aligned while text inputs, checkboxes and content-sized native selects share a right edge; selects use DSH's filled-selector background, radius and hover tokens.
 - **Fail closed**: once a commit/push is recognised, scan errors, timeouts, failed git queries and unavailable approval all block the command; an unlocatable repository, a persistent shell whose cwd cannot be known, and a call on a remote execution host (`exec.host`) are denied by default, and a failed initialization installs a minimal fallback that denies commit/push (unless `enabled:false` is explicit).
 - **Approval-policy aware**: reads the session approval policy (`approval.overrideOf(session)` → deployment default `approval.config.policy` → `ask`). Under `never`, DSH rejects every ask before any answerer sees it; the plugin never treats that as “the user declined”: the first-push full-scan question is not persisted (the repository is asked again later) and only this push's diff is scanned, while denial text (English, model-facing) and `privacy_guard` tool failures (Chinese) explain that approval is disabled.
 - **Native DSH configuration**: exports a Cordis `Config` (Schemastery); switches, modes, limits and paths are `.volatile()` and apply live from the settings page. All 25 fields are deliberately loose `Schema.any().default(...)`, so a typo or wrong type can never make the Loader refuse to mount the plugin (which would leave the profile with no privacy guard at all); value validation and fallback live in `lib/config.mjs`, which falls back to the documented default and logs `config.warning`. Zero runtime dependencies (Node `node:*` built-ins only; Schemastery is vendored under the MIT license).
@@ -308,6 +309,10 @@ git add market && git commit -m "chore: refresh market index"
 The reverse order is unsafe: the script refuses to advertise a `package.json` version the registry does not serve (unless `MARKET_INDEX_ALLOW_UNPUBLISHED=1` is set). `market/icon.svg` is copied by the same script; commit it too.
 
 ## Changelog
+
+### 0.6.3
+
+- **General Settings-aligned controls**: text inputs, checkboxes and content-sized native selects now share a right edge, while labels stay left-aligned; selects use DSH General Settings' filled-selector background, hover and radius tokens instead of the non-existent `--dsw-specific-selector` fallback.
 
 ### 0.6.2
 

@@ -215,7 +215,7 @@ test('the stylesheet only references published DSH theme tokens', () => {
   const tokens = [...match[1].matchAll(/var\((--[a-z0-9-]+)/gi)].map(entry => entry[1])
   assert.equal(tokens.length > 0, true)
   for (const token of tokens) {
-    assert.match(token, /^--dsw-(?:alias|specific)-/, `${token} is not a published DSH theme token`)
+    assert.match(token, /^--dsw-(?:alias|specific|radius)-/, `${token} is not a published DSH theme token`)
   }
   assert.equal(match[1].includes('--dsw-color-'), false)
 })
@@ -230,8 +230,21 @@ test('inputs and selects follow the DSH settings control styling', () => {
   const select = css.match(/select\.pg-input \{[^}]*\}/)
   assert.ok(select, 'the page must style native selects')
   assert.match(select[0], /appearance: none/)
-  assert.match(select[0], /--dsw-specific-selector/)
+  assert.match(select[0], /--dsw-alias-bg-module-platform/)
+  assert.match(select[0], /border-radius: var\(--dsw-radius-md/)
   assert.match(select[0], /background-image: url\("data:image\/svg\+xml/)
+  const control = css.match(/\.pg-row-control \{[^}]*\}/)
+  assert.ok(control, 'the page must lay out its field controls')
+  assert.match(control[0], /justify-content: flex-end/)
+})
+
+test('select hover follows the DSH General Settings interactive background', () => {
+  const match = SOURCE.match(/const CSS = `([\s\S]*?)`/)
+  assert.ok(match, 'the page must ship its stylesheet')
+  const hover = match[1].match(/select\.pg-input:hover:not\(:disabled\) \{[^}]*\}/)
+  assert.ok(hover, 'the page must style the select hover state')
+  assert.match(hover[0], /--dsw-alias-interactive-bg-hover/)
+  assert.equal(hover[0].includes('--dsw-specific-selector'), false)
 })
 
 test('the settings cards and field groups stack one block per row', () => {
