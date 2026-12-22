@@ -320,6 +320,10 @@ window.__ModuleLoader__.load({
 .pg-row-label { grid-column: 1; grid-row: 1; min-width: 0; padding-top: 6px; font-size: 13px; line-height: 18px; }
 .pg-row-control { display: flex; grid-column: 2; grid-row: 1; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; }
 .pg-row-message { display: grid; grid-column: 2; grid-row: 2; width: 220px; max-width: 100%; }
+.pg-row--wide { grid-template-columns: minmax(0, 1fr); }
+.pg-row--wide .pg-row-label { grid-column: 1; grid-row: 1; padding-top: 0; }
+.pg-row--wide .pg-row-control { grid-column: 1; grid-row: 2; justify-content: flex-start; }
+.pg-row--wide .pg-row-message { grid-column: 1; grid-row: 3; width: auto; }
 .pg-error { margin: 0; color: var(--dsw-alias-state-error-primary, #d9534f); font-size: 11px; line-height: 16px; }
 .pg-error-note { margin: 0; color: var(--dsw-alias-state-error-primary, #d9534f); font-size: 12px; line-height: 18px; }
 .pg-input { width: 220px; max-width: 100%; box-sizing: border-box; height: 32px; padding: 0 10px; border: 0.5px solid var(--dsw-alias-border-l4, rgba(127, 127, 127, 0.38)); border-radius: 12px; background: var(--dsw-alias-bg-layer-1, transparent); color: var(--dsw-alias-label-primary, inherit); font: inherit; font-size: 14px; line-height: 22px; }
@@ -334,7 +338,8 @@ window.__ModuleLoader__.load({
 .pg-select-chevron { flex: none; }
 .pg-input:disabled { opacity: 0.6; cursor: not-allowed; }
 .pg-input--number { width: 120px; }
-.pg-textarea { height: auto; min-height: 72px; padding: 8px 10px; resize: vertical; }
+.pg-textarea { height: auto; min-height: 72px; padding: 8px 10px; resize: vertical; font-family: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace; line-height: 18px; }
+.pg-row--wide .pg-textarea { width: 100%; max-width: 100%; }
 .pg-check { width: 34px; height: 18px; margin: 0; accent-color: var(--dsw-alias-brand-primary, #4c8dff); cursor: pointer; }
 .pg-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 4px; }
 .pg-button { padding: 6px 12px; border: 1px solid var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.32)); border-radius: 8px; background: transparent; color: var(--dsw-alias-label-primary, inherit); font: inherit; font-size: 13px; line-height: 18px; white-space: nowrap; cursor: pointer; }
@@ -979,6 +984,7 @@ window.__ModuleLoader__.load({
         const value = draft[field.key]
         const fieldError = errors[field.key]
         const errorId = fieldError === undefined ? undefined : `${id}-error`
+        const wide = field.type === 'list' || field.type === 'json'
         let control
         if (field.type === 'boolean') {
           control = h('input', {
@@ -1044,7 +1050,7 @@ window.__ModuleLoader__.load({
         }
         return h(
           'div',
-          { key: field.key, className: 'pg-row' },
+          { key: field.key, className: wide ? 'pg-row pg-row--wide' : 'pg-row' },
           h('label', { className: 'pg-row-label', htmlFor: id }, fieldLabel(t, field)),
           h('div', { className: 'pg-row-control' }, control),
           fieldError === undefined

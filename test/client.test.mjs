@@ -196,6 +196,10 @@ test('the page renders its ready state with config, pending and allowlist data',
   assert.match(rendered, /"min":1/)
   assert.match(rendered, /"type":"textarea"/)
   assert.match(rendered, /group_rules/)
+  // The list and JSON fields use the same stacked full-width row layout as the
+  // Task Notifier and Root Temp Guard settings pages; the other four do not.
+  assert.equal((rendered.match(/"className":"pg-row pg-row--wide"/g) || []).length, 2)
+  assert.equal((rendered.match(/"className":"pg-row"/g) || []).length, 4)
 })
 
 test('Chinese and English dictionaries expose the same keys', () => {
@@ -252,6 +256,34 @@ test('settings cards follow the DSH General Settings surface and spacing', () =>
   const row = css.match(/\.pg-row \{[^}]*\}/)
   assert.ok(row, 'the page must style its card rows')
   assert.match(row[0], /border-bottom: 0\.5px solid var\(--dsw-alias-border-l2/)
+})
+
+test('textarea fields stack full-width beneath their labels', () => {
+  const match = SOURCE.match(/const CSS = `([\s\S]*?)`/)
+  assert.ok(match, 'the page must ship its stylesheet')
+  const css = match[1]
+  const wideRow = css.match(/\.pg-row--wide \{[^}]*\}/)
+  assert.ok(wideRow, 'textarea rows must opt into the stacked layout')
+  assert.match(wideRow[0], /grid-template-columns: minmax\(0, 1fr\)/)
+  const wideLabel = css.match(/\.pg-row--wide \.pg-row-label \{[^}]*\}/)
+  assert.ok(wideLabel, 'the wide-row label must sit above the textarea')
+  assert.match(wideLabel[0], /padding-top: 0/)
+  const wideControl = css.match(/\.pg-row--wide \.pg-row-control \{[^}]*\}/)
+  assert.ok(wideControl, 'the wide-row control must span the row')
+  assert.match(wideControl[0], /grid-column: 1/)
+  assert.match(wideControl[0], /justify-content: flex-start/)
+  const wideMessage = css.match(/\.pg-row--wide \.pg-row-message \{[^}]*\}/)
+  assert.ok(wideMessage, 'wide-row errors must stay full width')
+  assert.match(wideMessage[0], /width: auto/)
+  const textarea = css.match(/\.pg-textarea \{[^}]*\}/)
+  assert.ok(textarea, 'the page must style its textareas')
+  assert.match(textarea[0], /min-height: 72px/)
+  assert.match(textarea[0], /resize: vertical/)
+  assert.match(textarea[0], /font-family: ui-monospace/)
+  const wideTextarea = css.match(/\.pg-row--wide \.pg-textarea \{[^}]*\}/)
+  assert.ok(wideTextarea, 'the textarea must fill its wide row at every viewport size')
+  assert.match(wideTextarea[0], /width: 100%/)
+  assert.match(wideTextarea[0], /max-width: 100%/)
 })
 
 test('inputs and selects follow the DSH settings control styling', () => {
