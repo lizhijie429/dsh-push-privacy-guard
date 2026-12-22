@@ -238,6 +238,22 @@ test('the stylesheet only references published DSH theme tokens', () => {
   assert.equal(match[1].includes('--dsw-color-'), false)
 })
 
+test('settings cards follow the DSH General Settings surface and spacing', () => {
+  const match = SOURCE.match(/const CSS = `([\s\S]*?)`/)
+  assert.ok(match, 'the page must ship its stylesheet')
+  const css = match[1]
+  const card = css.match(/\.pg-card \{[^}]*\}/)
+  assert.ok(card, 'the page must style its section cards')
+  assert.match(card[0], /border: 0\.5px solid var\(--dsw-alias-settings-card-stroke/)
+  assert.match(card[0], /border-radius: var\(--dsw-radius-xl/)
+  assert.match(card[0], /background: var\(--dsw-alias-settings-card-fill/)
+  assert.match(card[0], /padding: 16px/)
+  assert.equal(card[0].includes('border-radius: 14px'), false)
+  const row = css.match(/\.pg-row \{[^}]*\}/)
+  assert.ok(row, 'the page must style its card rows')
+  assert.match(row[0], /border-bottom: 0\.5px solid var\(--dsw-alias-border-l2/)
+})
+
 test('inputs and selects follow the DSH settings control styling', () => {
   const match = SOURCE.match(/const CSS = `([\s\S]*?)`/)
   assert.ok(match, 'the page must ship its stylesheet')

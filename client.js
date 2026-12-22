@@ -307,7 +307,7 @@ window.__ModuleLoader__.load({
 .pg-subtitle { margin: 0; color: var(--dsw-alias-label-secondary, rgba(127, 127, 127, 0.95)); font-size: 13px; line-height: 20px; }
 .pg-badge { flex: 0 0 auto; padding: 4px 10px; border-radius: 999px; background: var(--dsw-alias-bg-layer-2, rgba(127, 127, 127, 0.1)); color: var(--dsw-alias-brand-primary, #4c8dff); font-size: 12px; font-weight: 600; white-space: nowrap; }
 .pg-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
-.pg-card { display: grid; gap: 10px; min-width: 0; padding: 16px 18px; border: 1px solid var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.28)); border-radius: 14px; background: var(--dsw-alias-bg-layer-1, transparent); }
+.pg-card { display: grid; gap: 10px; min-width: 0; padding: 16px; border: 0.5px solid var(--dsw-alias-settings-card-stroke, var(--dsw-alias-border-l4, rgba(127, 127, 127, 0.38))); border-radius: var(--dsw-radius-xl, 20px); background: var(--dsw-alias-settings-card-fill, var(--dsw-alias-bg-layer-2, transparent)); }
 .pg-card--wide { grid-column: 1 / -1; }
 .pg-card-title { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
 .pg-card-heading { margin: 0; font-size: 15px; line-height: 22px; font-weight: 600; }
@@ -315,7 +315,7 @@ window.__ModuleLoader__.load({
 .pg-group { display: grid; gap: 2px; }
 .pg-group-fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; }
 .pg-group-title { margin: 4px 0 0; color: var(--dsw-alias-label-secondary, rgba(127, 127, 127, 0.95)); font-size: 11px; line-height: 16px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
-.pg-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; align-items: start; padding: 7px 0; border-bottom: 1px dashed var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.28)); }
+.pg-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; align-items: start; padding: 7px 0; border-bottom: 0.5px solid var(--dsw-alias-border-l2, rgba(127, 127, 127, 0.18)); }
 .pg-row:last-child { border-bottom: 0; }
 .pg-row-label { grid-column: 1; grid-row: 1; min-width: 0; padding-top: 6px; font-size: 13px; line-height: 18px; }
 .pg-row-control { display: flex; grid-column: 2; grid-row: 1; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; }
