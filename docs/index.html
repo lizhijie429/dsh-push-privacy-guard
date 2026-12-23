@@ -140,7 +140,7 @@ footer.site .fine{margin:14px 0 0; font-size:13px; max-width:82ch}
 <main id="main">
 <section class="hero" id="top">
   <div class="wrap">
-    <p class="pkg">dsh-push-privacy-guard <span aria-hidden="true">·</span> v0.6.8 <span aria-hidden="true">·</span> MIT</p>
+    <p class="pkg">dsh-push-privacy-guard <span aria-hidden="true">·</span> v0.6.9 <span aria-hidden="true">·</span> MIT</p>
     <h1>
       <span class="i18n-zh">提交推送前，先检查 <span class="grad">要上传的内容</span></span>
       <span class="i18n-en">Check what you are about to upload — <span class="grad">before commit and push</span></span>
@@ -274,7 +274,7 @@ footer.site .fine{margin:14px 0 0; font-size:13px; max-width:82ch}
           <tr><td><code>interceptPush</code></td><td><code>true</code></td><td><span class="i18n-zh">检查 <code>git push</code> / <code>gh repo sync</code></span><span class="i18n-en">Check <code>git push</code> / <code>gh repo sync</code></span></td></tr>
           <tr><td><code>fullScanOnFirstPush</code></td><td><code>ask</code></td><td><span class="i18n-zh">首次推送全仓扫描：<code>ask</code> / <code>always</code> / <code>never</code></span><span class="i18n-en">First-push full scan: <code>ask</code> / <code>always</code> / <code>never</code></span></td></tr>
           <tr><td><code>unresolvedRepo</code></td><td><code>deny</code></td><td><span class="i18n-zh">无法定位仓库时：<code>deny</code> / <code>allow</code></span><span class="i18n-en">Unresolved repository: <code>deny</code> / <code>allow</code></span></td></tr>
-          <tr><td><code>persistentShellCommits</code></td><td><code>deny</code></td><td><span class="i18n-zh">持久 shell 内 commit/push：<code>deny</code> / <code>allow</code></span><span class="i18n-en">Commit/push in persistent shells: <code>deny</code> / <code>allow</code></span></td></tr>
+          <tr><td><code>persistentShellCommits</code></td><td><code>deny</code></td><td><span class="i18n-zh">持久 shell 无法确认仓库路径时：<code>deny</code> / <code>allow</code>（尽力扫描会话目录）</span><span class="i18n-en">Persistent shell when the repository cannot be proven: <code>deny</code> / <code>allow</code> (best-effort session scan)</span></td></tr>
           <tr><td><code>approvalScope</code></td><td><code>global</code></td><td><span class="i18n-zh">批准后记住范围：<code>global</code> / <code>project</code> / <code>session</code></span><span class="i18n-en">Remembered approval scope: <code>global</code> / <code>project</code> / <code>session</code></span></td></tr>
           <tr><td><code>whitelistOnApprove</code></td><td><code>true</code></td><td><span class="i18n-zh">批准后自动写入白名单</span><span class="i18n-en">Add approved findings to the whitelist</span></td></tr>
           <tr><td><code>gitTimeoutMs</code></td><td><code>20000</code></td><td><span class="i18n-zh">单次 Git 命令超时</span><span class="i18n-en">Per-Git-command timeout</span></td></tr>
@@ -290,7 +290,7 @@ footer.site .fine{margin:14px 0 0; font-size:13px; max-width:82ch}
     <ul class="limits">
       <li><strong><span class="i18n-zh">内容泄露护栏，不是安全边界</span><span class="i18n-en">A content-leak guard, not a security boundary</span></strong><span class="i18n-zh">真正的安全边界是 DSH 沙箱与仓库权限。</span><span class="i18n-en">The real boundary is the DSH sandbox and repository permissions.</span></li>
       <li><strong><span class="i18n-zh">只覆盖 DSH 工具层</span><span class="i18n-en">DSH tool layer only</span></strong><span class="i18n-zh">人工终端、脚本内部自行发起的推送不受控。</span><span class="i18n-en">Manual terminals and pushes started inside scripts are not covered.</span></li>
-      <li><strong><span class="i18n-zh">持久 shell 默认拒绝</span><span class="i18n-en">Persistent shells denied by default</span></strong><span class="i18n-zh">DSH 0.3 的 <code>bash</code> / <code>pwsh</code> 无法精确确定仓库；设为 <code>persistentShellCommits: allow</code> 后仅尽力扫描。</span><span class="i18n-en">DSH 0.3 <code>bash</code> / <code>pwsh</code> cannot resolve the repository reliably; <code>persistentShellCommits: allow</code> enables best-effort scanning only.</span></li>
+      <li><strong><span class="i18n-zh">持久 shell 无法确认时默认拒绝</span><span class="i18n-en">Persistent shells fail closed when cwd is unknown</span></strong><span class="i18n-zh">DSH 0.3 的 <code>bash</code> / <code>pwsh</code> 会跨调用跟踪 cwd，可证明仓库路径时正常扫描；变量、条件/脚本切换或 <code>terminal_send</code> 仍默认拒绝，设为 <code>persistentShellCommits: allow</code> 后仅尽力扫描。</span><span class="i18n-en">DSH 0.3 <code>bash</code> / <code>pwsh</code> cwd is tracked across calls and scanned when provable; variables, conditional/scripted relocation and <code>terminal_send</code> stay denied by default, while <code>persistentShellCommits: allow</code> enables best-effort scanning only.</span></li>
       <li><strong><span class="i18n-zh">远程执行主机一律拒绝</span><span class="i18n-en">Remote execution hosts always denied</span></strong><span class="i18n-zh">无法检查远程主机上的仓库内容。</span><span class="i18n-en">The guard cannot inspect the repository on a remote host.</span></li>
       <li><strong><span class="i18n-zh">规则库之外仍可能漏检</span><span class="i18n-en">Rules cannot catch everything</span></strong><span class="i18n-zh">建议同时启用 Git 平台的 secret scanning。</span><span class="i18n-en">Enable the Git platform’s secret scanning as well.</span></li>
     </ul>

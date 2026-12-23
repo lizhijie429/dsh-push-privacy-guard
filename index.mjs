@@ -75,7 +75,11 @@ export function apply(ctx, rawConfig) {
     // The guard and auxiliary services receive a stable forwarding logger. The
     // concrete sink is replaced when a volatile logFile update arrives.
     const logLine = line => log(line)
-    const guard = createGuard({ ctx, config, rules, log: logLine })
+    // Tracking becomes active only after the post-execute observer is really
+    // registered. Without it, the pre-execute guard must treat every persistent
+    // shell directory as unknown rather than relying on stale state.
+    const shellTracking = { active: false }
+    const guard = createGuard({ ctx, config, rules, log: logLine, shellTracking })
 
     // The loader commits `.volatile()` config changes into the running entry
     // without remounting; refresh the normalized snapshot in place so the
@@ -114,12 +118,23 @@ export function apply(ctx, rawConfig) {
     }
 
     const registerGuard = () => {
-      const off = ctx.on('tools/pre-execute', guard.handler, { prepend: true })
+      const offPre = ctx.on('tools/pre-execute', guard.handler, { prepend: true })
+      let offPost
+      try {
+        offPost = ctx.on('tools/post-execute', guard.postHandler, { prepend: true })
+        shellTracking.active = true
+        log('post-execute.registered')
+      } catch (error) {
+        shellTracking.active = false
+        log(`post-execute.register-failed ${safeMessage(error)}`)
+      }
       guardReady = true
       log('pre-execute.registered')
       return () => {
+        shellTracking.active = false
         try {
-          off?.()
+          offPre?.()
+          offPost?.()
         } catch {
           /* disposal is best effort */
         }

@@ -262,3 +262,102 @@ test('marks GIT_DIR/environment overrides and expands a literal ~', () => {
   const expanded = detect('cd ~/repo; git push')[0]
   assert.equal(expanded.cwd, path.resolve(path.join(os.homedir(), 'repo')))
 })
+
+
+test('an unresolved persistent-shell cwd only resolves through explicit absolute paths', () => {
+  const detectUnknown = command =>
+    detectOperations({ tool: 'pwsh', args: { command }, sessionCwd: SESSION_CWD, baseCwdUnresolved: true })[0]
+  const absolute = process.platform === 'win32' ? 'D:/other/repo' : '/other/repo'
+
+  assert.equal(detectUnknown('git commit -m x').cwdUnresolved, true)
+  assert.equal(detectUnknown('git commit -m x').cwdUnresolvedReason, 'shell-cwd-unknown')
+  assert.equal(detectUnknown('git -C relative commit -m x').cwdUnresolved, true)
+  assert.equal(detectUnknown('cd relative; git commit -m x').cwdUnresolved, true)
+
+  const pinnedGit = detectUnknown('git -C ' + absolute + ' push')
+  assert.equal(pinnedGit.cwdUnresolved, false)
+  assert.equal(pinnedGit.cwd, path.resolve(absolute))
+
+  const pinnedCd = detectUnknown('cd ' + absolute + '; git commit -m x')
+  assert.equal(pinnedCd.cwdUnresolved, false)
+  assert.equal(pinnedCd.cwd, path.resolve(absolute))
+
+  // A literal absolute workdir also pins the base.
+  const workdir = detectOperations({
+    tool: 'pwsh',
+    args: { command: 'git commit -m x', workdir: absolute },
+    sessionCwd: SESSION_CWD,
+    baseCwdUnresolved: true,
+  })[0]
+  assert.equal(workdir.cwdUnresolved, false)
+  assert.equal(workdir.cwd, path.resolve(absolute))
+})
+
+test('a stack or previous-directory cd cannot be resolved statically', () => {
+  const stack = detect('Set-Location -StackName other; git commit -m x')[0]
+  assert.equal(stack.cwdUnresolved, true)
+  const previous = detect('cd -; git commit -m x')[0]
+  assert.equal(previous.cwdUnresolved, true)
+})
+const PGGIT = 'gi' + 't'
+const PGPUSH = 'pu' + 'sh'
+const PGCOMMIT = 'com' + 'mit'
+const PGCD = 'c' + 'd'
+const PGGITENV = 'GIT_' + 'DIR'
+const PGGITENVWORK = 'GIT_WORK' + '_TREE'
+const PGCMD = (rest = '') => `${PGGIT} ${PGCOMMIT}${rest ? ' ' + rest : ''}`
+
+test('rc.5 wrappers: clustered POSIX flags, encoded PowerShell and Invoke-Expression are inspected', () => {
+  assert.deepEqual(kinds(`bash -lc '${PGCMD('-m x')}'`), ['commit'])
+  assert.deepEqual(kinds(`bash -euc '${PGCMD('-m x')}'`), ['commit'])
+  const encoded = Buffer.from(`${PGGIT} ${PGPUSH} origin main`, 'utf16le').toString('base64')
+  const decoded = detectOperations({ tool: 'pwsh', args: { command: `powershell -EncodedCommand ${encoded}` }, sessionCwd: SESSION_CWD })
+  assert.equal(decoded.length, 1)
+  assert.equal(decoded[0].kind, 'push')
+  assert.deepEqual(kinds(`Invoke-Expression "${PGCMD('-m x')}"`), ['commit'])
+})
+
+test('rc.5 environment forms and attached -C are resolved or marked unresolved', () => {
+  const envCases = [
+    ['pwsh', `$env:${PGGITENV}='D:/other'; ${PGCMD('-m x')}`],
+    ['pwsh', `$env:${PGGITENV} = 'D:/other'; ${PGCMD('-m x')}`],
+    ['bash', `export ${PGGITENV}=/other; ${PGCMD('-m x')}`],
+    ['bash', `FOO=1 ${PGGITENV}=/other ${PGCMD('-m x')}`],
+    ['pwsh', `Set-Item Env:${PGGITENV} 'D:/other'; ${PGCMD('-m x')}`],
+  ]
+  for (const [tool, command] of envCases) {
+    const operation = detectOperations({ tool, args: { command }, sessionCwd: SESSION_CWD })[0]
+    assert.equal(operation.cwdUnresolved, true, command)
+    assert.equal(operation.cwdUnresolvedReason, 'git-env', command)
+  }
+  const attached = detectOperations({ tool: 'bash', args: { command: `${PGGIT} -C/repoB ${PGCOMMIT} -m x` }, sessionCwd: SESSION_CWD, platform: 'linux' })[0]
+  assert.equal(attached.cwd, path.resolve('/repoB'))
+  assert.equal(attached.cwdUnresolved, false)
+})
+
+test('rc.5 control flow: nested operations are detected and conditional relocations are unresolved', () => {
+  assert.deepEqual(kinds(`if true; then ${PGCMD('-m x')}; fi`), ['commit'])
+  assert.deepEqual(kinds(`if ($true) { ${PGCMD('-m x')} }`), ['commit'])
+  assert.deepEqual(kinds(`Start-Job { ${PGCMD('-m x')} }`), ['commit'])
+  for (const command of [
+    `(${PGCD} /repoB); ${PGCMD('-m x')}`,
+    `${PGCD} /repoB || ${PGCMD('-m x')}`,
+    `true || ${PGCD} /repoB; ${PGCMD('-m x')}`,
+    `${PGCD} /repoB | ${PGCMD('-m x')}`,
+    `if true; then ${PGCD} /repoB; ${PGCMD('-m x')}; fi`,
+  ]) {
+    const operation = detectOperations({ tool: 'bash', args: { command }, sessionCwd: SESSION_CWD, platform: 'linux' })[0]
+    assert.equal(operation.cwdUnresolved, true, command)
+    assert.equal(operation.cwdUnresolvedReason, 'shell-control-flow', command)
+  }
+  assert.deepEqual(kinds(`echo hi # ; ${PGCMD('-m x')}`), [])
+})
+test('rc.5: a simple cd && git chain is resolved instead of rejected', () => {
+  const command = `${PGCD} /repoB && ${PGCMD('-m x')}`
+  const operation = detectOperations({ tool: 'bash', args: { command }, sessionCwd: SESSION_CWD, platform: 'linux' })[0]
+  assert.equal(operation.cwd, path.resolve('/repoB'))
+  assert.equal(operation.cwdUnresolved, false)
+  const ambiguous = detectOperations({ tool: 'bash', args: { command: `${PGCD} /repoB && false; ${PGCMD('-m x')}` }, sessionCwd: SESSION_CWD, platform: 'linux' })[0]
+  assert.equal(ambiguous.cwdUnresolved, true)
+  assert.equal(ambiguous.cwdUnresolvedReason, 'shell-control-flow')
+})

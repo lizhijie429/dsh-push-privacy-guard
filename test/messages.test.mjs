@@ -88,6 +88,7 @@ test('deny reasons are actionable and never contain matched values', () => {
   const persistent = buildDenyReason({ action: 'push', outcome: 'persistent-shell' })
   assert.match(persistent, /persistent session/)
   assert.match(persistent, /persistentShellCommits=allow/)
+  assert.match(persistent, /git -C <absolute path>/)
   const remoteHost = buildDenyReason({ action: 'push', outcome: 'remote-host' })
   assert.match(remoteHost, /non-local execution host/)
   assert.match(remoteHost, /Run the command on the local host/)

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { normalizeConfig } from '../lib/config.mjs'
-import { createFallbackGuard, createGuard } from '../lib/guard.mjs'
+import { createFallbackGuard, createGuard, isPersistentShellCall } from '../lib/guard.mjs'
 import { identityOf } from '../lib/rules.mjs'
 import { compileRules } from '../lib/rules.mjs'
 import { addApproved, loadWhitelist } from '../lib/whitelist.mjs'
@@ -132,19 +132,45 @@ function makeCtx({
   return { ctx, requests }
 }
 
-function makeGuard({ ctx, config, runner, readTextFile, readWorkingFile }) {
+function makeGuard({ ctx, config, runner, readTextFile, readWorkingFile, onRunner, shellTracking }) {
   const logLines = []
   const guard = createGuard({
     ctx,
     config,
     rules,
     log: line => logLines.push(line),
-    runGitFactory: () => runner,
+    runGitFactory: options => {
+      onRunner?.(options)
+      return runner
+    },
     readTextFile,
     readWorkingFile,
     now: () => new Date('2026-11-03T00:00:00.000Z'),
+    shellTracking,
   })
   return { guard, logLines }
+}
+
+const allowNext = async () => ({ kind: 'allow' })
+const acceptNext = async () => ({ kind: 'accept' })
+const okResult = text => ({ isError: false, content: [{ type: 'text', text }] })
+const PERSISTENT_DESCRIPTION =
+  'Run commands in a persistent shell. State, including the current directory and exported environment variables, persists across calls for this agent.'
+
+function persistentExec(name, command, extra = {}) {
+  return {
+    ...execFor(command),
+    name,
+    definition: { description: PERSISTENT_DESCRIPTION },
+    ...extra,
+  }
+}
+
+async function runShellCall(guard, exec, result = okResult('')) {
+  const decision = await guard.handler(exec, allowNext)
+  if (decision.kind !== 'allow') return decision
+  await guard.postHandler(exec, result, acceptNext)
+  return decision
 }
 
 function execFor(command) {
@@ -573,24 +599,114 @@ test('commits sent to a persistent terminal are denied by default', async () => 
   assert.ok(logLines.some(line => line.includes('reason=persistent-shell')))
 })
 
-test('DSH 0.3 bash/pwsh persistent sessions are denied by default', async () => {
+test('DSH 0.3 persistent shells are scanned on a fresh session and denied once cwd is unknown', async () => {
   const config = makeConfig()
-  const { ctx, requests } = makeCtx()
-  const { guard, logLines } = makeGuard({ ctx, config, runner: commitRunner() })
-  const exec = {
-    ...execFor('git commit -m x'),
-    name: 'bash',
-    definition: {
-      description:
-        'Run commands in a persistent bash shell. State, including the current directory and exported environment variables, persists across calls for this agent.',
-    },
-  }
-  const decision = await guard.handler(exec, async () => ({ kind: 'allow' }))
+  const { ctx, requests } = makeCtx({ outcomes: ['rejected'] })
+  const { guard, logLines } = makeGuard({
+    ctx,
+    config,
+    runner: commitRunner({ diff: patchFor('a.ts', 1, ['token = "' + SECRET + '"']) }),
+  })
+
+  // A fresh PTY spawns at the session working directory, so the first commit
+  // is scanned through the normal approval path rather than refused outright.
+  const fresh = persistentExec('bash', 'git commit -m x')
+  const first = await guard.handler(fresh, allowNext)
+  assert.equal(first.kind, 'deny')
+  assert.equal(requests.length, 1, 'the fresh persistent shell was scanned')
+  assert.doesNotMatch(first.reason, /persistent session/)
+
+  // A later call whose cwd cannot be proven (variable target) leaves the
+  // repository unknown: commits must fail closed until an explicit path is used.
+  const unknownCwd = makeGuard({ ctx: makeCtx().ctx, config, runner: commitRunner() })
+  const move = persistentExec('bash', 'Set-Location $repo')
+  assert.equal((await runShellCall(unknownCwd.guard, move)).kind, 'allow')
+  const commit = persistentExec('bash', 'git commit -m x')
+  commit.agent = move.agent
+  const decision = await unknownCwd.guard.handler(commit, allowNext)
   assert.equal(decision.kind, 'deny')
   assert.match(decision.reason, /persistent session/)
   assert.match(decision.reason, /persistentShellCommits=allow/)
-  assert.equal(requests.length, 0)
-  assert.ok(logLines.some(line => line.includes('reason=persistent-shell') && line.includes('tool=bash')))
+  assert.match(decision.reason, /git -C <absolute path>/)
+  assert.ok(unknownCwd.logLines.some(line => line.includes('reason=persistent-shell') && line.includes('tool=bash')))
+})
+
+test('tracked persistent-shell cwd resolves relative paths on later calls', async () => {
+  const config = makeConfig()
+  const repoA = path.join(ROOT, 'repoA')
+  const repoB = path.join(ROOT, 'repoB')
+  const ctx = makeCtx({ sessionCwd: repoA }).ctx
+  const seen = []
+  const { guard } = makeGuard({ ctx, config, runner: commitRunner(), onRunner: options => seen.push(options.cwd) })
+  const move = persistentExec('pwsh', `Set-Location '${repoB}'`)
+  assert.equal((await runShellCall(guard, move)).kind, 'allow')
+  seen.length = 0
+
+  const commit = persistentExec('pwsh', 'git -C . commit -m x')
+  commit.agent = move.agent
+  assert.equal((await guard.handler(commit, allowNext)).kind, 'allow')
+  assert.equal(seen.length, 1)
+  assert.equal(seen[0], path.resolve(repoB))
+})
+
+test('an explicit absolute git -C is scanned even while the tracked cwd is unknown', async () => {
+  const config = makeConfig()
+  const repoB = path.join(ROOT, 'repoB')
+  const { ctx } = makeCtx()
+  const seen = []
+  const { guard } = makeGuard({ ctx, config, runner: commitRunner(), onRunner: options => seen.push(options.cwd) })
+
+  const move = persistentExec('pwsh', 'Set-Location $repo')
+  assert.equal((await runShellCall(guard, move)).kind, 'allow')
+  seen.length = 0
+  const commit = persistentExec('pwsh', `git -C '${repoB}' commit -m x`)
+  commit.agent = move.agent
+  assert.equal((await guard.handler(commit, allowNext)).kind, 'allow')
+  assert.equal(seen.length, 1)
+  assert.equal(seen[0], path.resolve(repoB))
+})
+
+test('an unresolved variable in git -C is denied with the variable detail', async () => {
+  const config = makeConfig()
+  const { ctx } = makeCtx()
+  const { guard } = makeGuard({ ctx, config, runner: commitRunner() })
+  const decision = await guard.handler(persistentExec('pwsh', 'git -C $repo commit -m x'), allowNext)
+  assert.equal(decision.kind, 'deny')
+  assert.match(decision.reason, /persistent session/)
+  assert.match(decision.reason, /unresolved shell variable or expansion/)
+})
+
+test('a shell reset discards the tracked directory until the next call', async () => {
+  const config = makeConfig()
+  const sessionCwd = path.join(ROOT, 'workspace')
+  const movedCwd = path.join(ROOT, 'repoB')
+  const { ctx } = makeCtx({ sessionCwd })
+  const seen = []
+  const { guard } = makeGuard({ ctx, config, runner: commitRunner(), onRunner: options => seen.push(options.cwd) })
+
+  const first = persistentExec('pwsh', `Set-Location '${movedCwd}'`)
+  assert.equal((await runShellCall(guard, first)).kind, 'allow')
+  const move = persistentExec('pwsh', 'Set-Location $other')
+  move.agent = first.agent
+  const resetText =
+    'The persistent pwsh shell was reset; the next pwsh call starts from the workspace with a fresh current directory and environment.'
+  assert.equal((await runShellCall(guard, move, okResult(resetText))).kind, 'allow')
+
+  // After the reset, the next call spawns at the session working directory.
+  const commit = persistentExec('pwsh', 'git commit -m x')
+  commit.agent = first.agent
+  seen.length = 0
+  assert.equal((await guard.handler(commit, allowNext)).kind, 'allow')
+  assert.equal(seen[0], path.resolve(sessionCwd))
+})
+
+test('a persistent id with tracking unavailable fails closed for relative paths', async () => {
+  const config = makeConfig()
+  const { ctx } = makeCtx()
+  const { guard } = makeGuard({ ctx, config, runner: commitRunner(), shellTracking: { active: false } })
+  const decision = await guard.handler(persistentExec('pwsh', 'git commit -m x'), allowNext)
+  assert.equal(decision.kind, 'deny')
+  assert.match(decision.reason, /persistent session/)
 })
 
 test('a shell tool defined without a persistent session is still scanned', async () => {
@@ -618,6 +734,20 @@ test('commits that target a remote execution host are denied', async () => {
   assert.match(decision.reason, /non-local execution host/)
   assert.equal(requests.length, 0)
   assert.ok(logLines.some(line => line.includes('reason=remote-host')))
+})
+
+test('a terminal_send call is still denied by default even with an absolute git -C', async () => {
+  const config = makeConfig()
+  const { ctx } = makeCtx()
+  const { guard } = makeGuard({ ctx, config, runner: commitRunner() })
+  const exec = {
+    ...execFor('git -C . commit -m x'),
+    name: 'terminal_send',
+    arguments: { sessionId: 'pty-9', text: 'git -C . commit -m x' },
+  }
+  const decision = await guard.handler(exec, allowNext)
+  assert.equal(decision.kind, 'deny')
+  assert.match(decision.reason, /persistent session/)
 })
 
 test('persistentShellCommits=allow keeps the previous best-effort scanning', async () => {
@@ -839,4 +969,152 @@ test('fallback guard denies recognised operations when initialization fails', as
   assert.equal(passed, 'next')
   assert.equal(nextCalls, 1)
   assert.ok(logs.some(line => line.includes('reason=init-failed')))
+})
+
+test('a pre-existing terminal session does not make the first persistent commit unresolved', async () => {
+  const config = makeConfig()
+  const sessionCwd = path.join(ROOT, 'workspace')
+  const { ctx } = makeCtx({ sessionCwd })
+  const originalGet = ctx.get.bind(ctx)
+  ctx.get = name => (name === 'terminals' ? { list: () => [{ type: 'shell', name: 'main' }] } : originalGet(name))
+  const seen = []
+  const { guard } = makeGuard({ ctx, config, runner: commitRunner(), onRunner: options => seen.push(options.cwd) })
+  const decision = await guard.handler(persistentExec('pwsh', 'git commit -m x'), allowNext)
+  assert.equal(decision.kind, 'allow')
+  assert.equal(seen[0], path.resolve(sessionCwd))
+})
+
+test('an error result invalidates the tracked persistent-shell cwd', async () => {
+  const config = makeConfig()
+  const repoB = path.join(ROOT, 'repoB')
+  const { ctx } = makeCtx({ sessionCwd: path.join(ROOT, 'workspace') })
+  const { guard } = makeGuard({ ctx, config, runner: commitRunner() })
+  const move = persistentExec('pwsh', `Set-Location '${repoB}'`)
+  assert.equal((await runShellCall(guard, move)).kind, 'allow')
+  const failed = persistentExec('pwsh', 'Write-Output boom')
+  failed.agent = move.agent
+  assert.equal((await guard.handler(failed, allowNext)).kind, 'allow')
+  await guard.postHandler(failed, { isError: true, content: [{ type: 'text', text: 'boom' }] }, acceptNext)
+  const commit = persistentExec('pwsh', 'git commit -m x')
+  commit.agent = move.agent
+  const decision = await guard.handler(commit, allowNext)
+  assert.equal(decision.kind, 'deny')
+  assert.match(decision.reason, /persistent session/)
+})
+test('a privacy denial does not move the tracked persistent-shell cwd', async () => {
+  const config = makeConfig()
+  const repoA = path.join(ROOT, 'repoA')
+  const repoB = path.join(ROOT, 'repoB')
+  const { ctx } = makeCtx({ sessionCwd: repoA, outcomes: ['rejected'] })
+  const seen = []
+  const { guard } = makeGuard({
+    ctx,
+    config,
+    runner: commitRunner({ diff: patchFor('a.ts', 1, ['token = "' + SECRET + '"']) }),
+    onRunner: options => seen.push(options.cwd),
+  })
+  const move = persistentExec('pwsh', `Set-Location '${repoB}'`)
+  assert.equal((await runShellCall(guard, move)).kind, 'allow')
+  seen.length = 0
+  const commit = persistentExec('pwsh', 'git -C . commit -m x')
+  commit.agent = move.agent
+  const denied = await guard.handler(commit, allowNext)
+  assert.equal(denied.kind, 'deny')
+  assert.match(denied.reason, /did not authorize/)
+  await guard.postHandler(
+    commit,
+    {
+      isError: true,
+      error: { message: denied.reason, info: { name: 'PrivacyGuardError', code: 'PRIVACY_GUARD_BLOCKED' } },
+      content: [{ type: 'text', text: 'Error: ' + denied.reason }],
+    },
+    acceptNext,
+  )
+  const retry = persistentExec('pwsh', 'git -C . commit -m x')
+  retry.agent = move.agent
+  seen.length = 0
+  const again = await guard.handler(retry, allowNext)
+  assert.equal(again.kind, 'deny')
+  assert.doesNotMatch(again.reason, /persistent session/)
+  assert.equal(seen.length, 1)
+  assert.equal(seen[0], path.resolve(repoB))
+})
+const PGGIT = 'gi' + 't'
+const PGCOMMIT = 'com' + 'mit'
+const PGCD = 'c' + 'd'
+const PGGITENV = 'GIT_' + 'DIR'
+const PGCMD = (rest = '') => `${PGGIT} ${PGCOMMIT}${rest ? ' ' + rest : ''}`
+
+test('rc.5: command-only schema still identifies a persistent shell with custom description', async () => {
+  const config = makeConfig()
+  const sessionCwd = path.join(ROOT, 'workspace')
+  const repoB = path.join(ROOT, 'repoB')
+  const { ctx } = makeCtx({ sessionCwd })
+  const seen = []
+  const { guard } = makeGuard({ ctx, config, runner: commitRunner(), onRunner: options => seen.push(options.cwd) })
+  const customDefinition = {
+    description: 'Run one command in the session shell.',
+    parameters: { type: 'object', properties: { command: { type: 'string' } }, required: ['command'] },
+  }
+  const move = persistentExec('pwsh', `Set-Location '${repoB}'`, { definition: customDefinition })
+  assert.equal(isPersistentShellCall(move), true, 'parameter shape must identify the rc.5 persistent tool')
+  assert.equal((await runShellCall(guard, move)).kind, 'allow')
+  const commit = persistentExec('pwsh', `${PGCMD('-m x')}`, { definition: customDefinition })
+  commit.agent = move.agent
+  const decision = await guard.handler(commit, allowNext)
+  assert.equal(decision.kind, 'allow')
+  assert.equal(seen[0], path.resolve(repoB), 'the relocated persistent cwd must be scanned, not the session cwd')
+})
+
+test('rc.5: non-persistent repository redirection is denied instead of scanning the wrong repo', async () => {
+  const config = makeConfig()
+  const { ctx } = makeCtx({ sessionCwd: path.join(ROOT, 'repoA') })
+  const seen = []
+  const { guard } = makeGuard({ ctx, config, runner: commitRunner(), onRunner: options => seen.push(options.cwd) })
+  const commands = [
+    `${PGGIT} --git-dir D:/repoB/.git ${PGCOMMIT} -m x`,
+    `$env:${PGGITENV}='D:/repoB'; ${PGCMD('-m x')}`,
+    `export ${PGGITENV}=/repoB; ${PGCMD('-m x')}`,
+    `(${PGCD} /repoB); ${PGCMD('-m x')}`,
+    `${PGCD} /repoB || ${PGCMD('-m x')}`,
+  ]
+  for (const command of commands) {
+    const decision = await guard.handler(execFor(command), allowNext)
+    assert.equal(decision.kind, 'deny', command)
+    assert.match(decision.reason, /unresolvedRepo=allow/, command)
+  }
+  assert.equal(seen.length, 0, 'no repository scan may run against the wrong directory')
+})
+
+test('rc.5: clustered and encoded shell wrappers still trigger the scan', async () => {
+  const config = makeConfig()
+  const { ctx, requests } = makeCtx({ sessionCwd: path.join(ROOT, 'repoA'), outcomes: ['rejected'] })
+  const runner = commitRunner({ diff: patchFor('a.ts', 1, [`const key = "${SECRET}"`]) })
+  const { guard } = makeGuard({ ctx, config, runner })
+  const commands = [
+    `bash -lc '${PGCMD('-m x')}'`,
+    `bash -euc '${PGCMD('-m x')}'`,
+  ]
+  const encoded = Buffer.from(PGCMD('-m x'), 'utf16le').toString('base64')
+  commands.push(`powershell -EncodedCommand ${encoded}`)
+  for (const command of commands) {
+    const decision = await guard.handler(execFor(command), allowNext)
+    assert.equal(decision.kind, 'deny', command)
+  }
+  assert.equal(requests.length, commands.length, 'each wrapped command reached the approval scan')
+})
+
+test('rc.5: persistent Git environment assignments stay unresolved across calls', async () => {
+  const config = makeConfig({ persistentShellCommits: 'deny' })
+  const { ctx } = makeCtx({ sessionCwd: path.join(ROOT, 'repoA') })
+  const seen = []
+  const { guard } = makeGuard({ ctx, config, runner: commitRunner(), onRunner: options => seen.push(options.cwd) })
+  const envCall = persistentExec('pwsh', `$env:${PGGITENV}='D:/repoB'; Write-Output ok`)
+  assert.equal((await runShellCall(guard, envCall)).kind, 'allow')
+  const commit = persistentExec('pwsh', `${PGGIT} -C 'D:/repoB' ${PGCOMMIT} -m x`)
+  commit.agent = envCall.agent
+  const decision = await guard.handler(commit, allowNext)
+  assert.equal(decision.kind, 'deny')
+  assert.match(decision.reason, /environment|persistent/i)
+  assert.equal(seen.length, 0, 'an explicit -C cannot override a poisoned Git environment')
 })

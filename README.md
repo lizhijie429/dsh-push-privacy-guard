@@ -3,7 +3,7 @@
 [![npm](https://img.shields.io/npm/v/dsh-push-privacy-guard.svg)](https://www.npmjs.com/package/dsh-push-privacy-guard)
 [![release](https://img.shields.io/github/v/tag/lizhijie429/dsh-push-privacy-guard?label=release&logo=github)](https://github.com/lizhijie429/dsh-push-privacy-guard/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![DSH](https://img.shields.io/badge/DSH-%E2%89%A50.3.0--rc.4-6f42c1)](https://github.com/deepseek-ai/deepseek-harness)
+[![DSH](https://img.shields.io/badge/DSH-%E2%89%A50.3.0--rc.5-6f42c1)](https://github.com/deepseek-ai/deepseek-harness)
 
 [简体中文](README.md) | [English](README.en.md) | [项目主页](https://lizhijie429.github.io/dsh-push-privacy-guard/)
 
@@ -79,7 +79,7 @@ dsh plugin --profile web add dsh-push-privacy-guard
 | `interceptPush` | `true` | 检查 `git push` / `gh repo sync` |
 | `fullScanOnFirstPush` | `ask` | 首次推送全仓扫描：`ask` / `always` / `never` |
 | `unresolvedRepo` | `deny` | 无法定位仓库时：`deny` / `allow` |
-| `persistentShellCommits` | `deny` | 持久 shell 内 commit/push：`deny` / `allow` |
+| `persistentShellCommits` | `deny` | 持久 shell 无法确认仓库路径时：`deny` / `allow`（尽力扫描会话目录） |
 | `approvalScope` | `global` | 批准后记住范围：`global` / `project` / `session` |
 | `whitelistOnApprove` | `true` | 批准后自动写入白名单 |
 | `projectWhitelistEnabled` | `true` | 启用仓库内项目白名单 |
@@ -99,13 +99,20 @@ dsh plugin --profile web add dsh-push-privacy-guard
 
 - 这是**内容泄露护栏**，不是安全边界；真正的安全边界是 DSH 沙箱和仓库权限。
 - 只覆盖 DSH 工具层。人工终端、脚本内部自行发起的推送不受控。
-- DSH 0.3 的 `bash` / `pwsh` 是持久会话，无法精确确定本次 Git 的仓库；默认拒绝，可将 `persistentShellCommits` 设为 `allow` 采用尽力扫描。
+- DSH 0.3 的 `bash` / `pwsh` 是持久会话：守卫按 rc.5 的“仅 `command` 参数”工具形状（或旧版 description 中的 `persistent`）识别，跨调用跟踪 Set-Location / cd 与环境变量污染；对显式绝对路径或可解析的已跟踪 cwd 正常扫描，括号子 shell、管线/条件/控制块、动态变量调用以及 `GIT_DIR` / `GIT_WORK_TREE` 环境覆盖等无法证明位置的情况默认拒绝，可设 `unresolvedRepo` / `persistentShellCommits` 为 `allow` 尽力扫描。
 - 远程执行主机（`exec.host`）上的 commit/push 一律拒绝。
 - 规则库之外的泄露形式仍可能漏检；建议同时启用 Git 平台 secret scanning。
 
+## 0.6.9 修复
+
+- 持久 shell 识别不再只依赖可被 rc.5 用户配置覆盖的 `definition.description`：新增仅含 `command` 参数的工具形状识别，自定义描述后仍会跨调用跟踪 cwd 与 Git 环境变量污染。
+- 修复仓库重定向与包装命令绕过：非持久 shell 下的 `GIT_DIR` / `GIT_WORK_TREE` / `--git-dir` / `--work-tree`、未解析 `cd $var`、子 shell/条件/管线 cwd 变更一律按 `unresolvedRepo` 拒绝；支持 `bash -lc` / `-euc`、PowerShell `-EncodedCommand`、`Invoke-Expression` 和紧贴式 `git -C<path>`。
+- 修复 cwd 跟踪语义：bash 子 shell 不污染父目录、注释不再被当成 `cd` 参数、条件/管道/后台不持久生效、PowerShell `& $scriptBlock` 与 `try` 块内的 cwd 变更标记为未知；环境中出现 Git 重定向变量后保持 fail-closed 直到 shell 重置。
+- 已在 DSH 0.3.0-rc.5 真实 headless 环境验证通过（13 项检查，0 失败，L4 场景未配置而跳过）；完整测试 252 项通过。
+
 ## 兼容性与开发
 
-- DSH `^0.3.0-rc.4`，Node.js `>=24.9`。
+- DSH `^0.3.0-rc.5`，Node.js `>=24.9`（已在 DSH 0.3.0-rc.5 实测）。
 - 零运行时依赖，仅使用 Node 内置模块；Schemastery / cosmokit 以 MIT 副本内嵌。
 - 测试：`npm test`。打包检查：`npm run verify`。
 

@@ -51,6 +51,7 @@ test('a volatile config update refreshes the running snapshot without remounting
   })
 
   assert.ok(listeners.has('tools/pre-execute'), 'pre-execute handler registered')
+  assert.ok(listeners.has('tools/post-execute'), 'post-execute cwd observer registered')
   assert.ok(listeners.has('loader/volatile-update'), 'volatile config listener registered')
 
   enabled.value = false
@@ -110,7 +111,7 @@ function compareVersions(left, right) {
   return 0
 }
 
-/** Expand the caret form the way npm does: `^0.3.0-rc.4` = `>=0.3.0-rc.4 <0.4.0-0`. */
+/** Expand the caret form the way npm does: `^0.3.0-rc.5` = `>=0.3.0-rc.5 <0.4.0-0`. */
 function expandComparator(comparator) {
   const match = /^\^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/.exec(comparator)
   if (match === null) return [comparator]
@@ -151,14 +152,14 @@ function satisfiesRange(range, version) {
 test('engines.dsh pins the verified DSH 0.3 line and refuses unverified 0.4 releases', () => {
   const manifest = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
   const range = manifest.engines.dsh
-  assert.equal(range, '^0.3.0-rc.4', '0.6.0 supports exactly the verified 0.3 line')
+  assert.equal(range, '^0.3.0-rc.5', '0.6.9 pins the verified rc.5 baseline of the 0.3 line')
   assert.equal(manifest.engines.node, '>=24.9')
   // DSH evaluates this range with semver's `includePrerelease`, so a prerelease
   // inside the range is a genuinely supported version.
-  for (const supported of ['0.3.0-rc.4', '0.3.0-rc.5', '0.3.0', '0.3.1-rc.1', '0.3.9']) {
+  for (const supported of ['0.3.0-rc.5', '0.3.0', '0.3.1-rc.1', '0.3.9']) {
     assert.equal(satisfiesRange(range, supported), true, `${supported} must be a supported DSH version`)
   }
-  for (const refused of ['0.2.2', '0.2.2-rc.1', '0.3.0-rc.3', '0.4.0-rc.1', '0.4.0']) {
+  for (const refused of ['0.2.2', '0.2.2-rc.1', '0.3.0-rc.3', '0.3.0-rc.4', '0.4.0-rc.1', '0.4.0']) {
     assert.equal(satisfiesRange(range, refused), false, `${refused} must be refused until it is verified`)
   }
 })
