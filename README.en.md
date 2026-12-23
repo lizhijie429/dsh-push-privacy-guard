@@ -6,7 +6,7 @@
 [![DSH](https://img.shields.io/badge/DSH-%E2%89%A50.3.0--rc.4-6f42c1)](https://github.com/deepseek-ai/deepseek-harness)
 [![Plugin Market](https://img.shields.io/badge/DSH%20Plugin%20Market-index-brightgreen)](https://github.com/lizhijie429/dsh-push-privacy-guard/blob/main/market/index.json)
 
-[简体中文](README.md) | English
+[简体中文](README.md) | English | [Project page](https://lizhijie429.github.io/dsh-push-privacy-guard/)
 
 ## Introduction
 
@@ -79,7 +79,7 @@ Placeholders (`${…}`, `{{…}}`, `<…>`, `your_*`, `changeme`, `process.env.*
 ### Plugins page / plugin market (recommended)
 
 - **Desktop app**: **Plugins → Add plugin**, enter `dsh-push-privacy-guard`; use the row's **Update** button for later versions.
-- **Plugin market**: **Plugins → Experimental plugins → More → enable “Custom plugin market”**, then add the unified index under **Plugins → Discover → Index sources** (recommended — one source lists all three plugins of this author):
+- **Plugin market**: **Plugins → Experimental plugins → More → enable “Custom plugin market”**, then add the unified index under **Plugins → Discover → Index sources** (recommended — one source lists all four plugins of this author):
 
   ```text
   https://lizhijie429.github.io/dsh-plugins/index.json
@@ -309,6 +309,10 @@ git add market && git commit -m "chore: refresh market index"
 The reverse order is unsafe: the script refuses to advertise a `package.json` version the registry does not serve (unless `MARKET_INDEX_ALLOW_UNPUBLISHED=1` is set). `market/icon.svg` is copied by the same script; commit it too.
 
 ## Changelog
+
+### 0.6.8
+
+- **GitHub Pages landing page**: added a bilingual static landing page covering the privacy-risk workflow, core capabilities, installation, `/privacy-guard` usage, configuration and boundaries, with a DSH plugin family section linking the other three plugins; README adds the project-page link.
 
 ### 0.6.7
 

@@ -5,7 +5,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![DSH](https://img.shields.io/badge/DSH-%E2%89%A50.3.0--rc.4-6f42c1)](https://github.com/deepseek-ai/deepseek-harness)
 
-[简体中文](README.md) | [English](README.en.md)
+[简体中文](README.md) | [English](README.en.md) | [项目主页](https://lizhijie429.github.io/dsh-push-privacy-guard/)
 
 在 Agent 执行 `git commit`、`git push` 或 `gh repo sync` 之前，检查即将上传的内容；发现密钥、隐私信息或本地路径时先请求授权，避免敏感内容被提交或推送。
 
