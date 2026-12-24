@@ -116,6 +116,11 @@ dsh plugin --profile web add dsh-push-privacy-guard
 - 零运行时依赖，仅使用 Node 内置模块；Schemastery / cosmokit 以 MIT 副本内嵌。
 - 测试：`npm test`。打包检查：`npm run verify`。
 
+## 插件市场与社区收录
+
+- 统一插件市场索引（format 1）：<https://lizhijie429.github.io/dsh-plugins/index.json>。在 DSH **插件 → 实验性插件 → 开启「自定义插件市场」→ 发现 → 添加索引源** 订阅。
+- 本项目授权 [DSH Plugin](https://dsh-plugin.org/) 收录本仓库，并在该站展示插件信息。
+
 ## License
 
 MIT
