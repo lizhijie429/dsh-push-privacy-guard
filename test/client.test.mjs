@@ -127,6 +127,8 @@ test('both settings positions use the same plugin title as the Plugins page', ()
   assert.equal(typeof exports.__settings.zh.field_showInSettings, 'string')
   assert.equal(typeof exports.__settings.zh.field_showInSettings_hint, 'string')
   assert.equal(typeof exports.__settings.en.field_showInSettings_hint, 'string')
+  assert.equal(typeof exports.__settings.zh.fieldHelp, 'string')
+  assert.equal(typeof exports.__settings.en.fieldHelp, 'string')
 })
 
 test('the DSH Settings entry is hidden by default and follows showInSettings live', () => {
@@ -173,6 +175,7 @@ test('the page renders its hero and loading state without a DOM', () => {
 test('the page renders its ready state with config, pending and allowlist data', () => {
   const fields = [
     { key: 'enabled', type: 'boolean', group: 'basic', value: true },
+    { key: 'showInSettings', type: 'boolean', group: 'basic', hint: 'settingsEntry', value: true },
     { key: 'approvalScope', type: 'enum', group: 'policy', value: 'global', options: ['global', 'project', 'session'] },
     { key: 'maxApprovalItems', type: 'number', group: 'limits', value: 25, min: 1, max: 100 },
     { key: 'projectWhitelistFile', type: 'string', group: 'project', value: '.dsh/whitelist.json' },
@@ -200,6 +203,11 @@ test('the page renders its ready state with config, pending and allowlist data',
   }
   // Queue the hook states the ready render needs: data, status, error, draft,
   // field errors, cwd, cwd input, busy and toast.
+  const t = (key) => {
+    if (key === 'field_showInSettings_hint') return 'DSH Settings entry hint.'
+    if (key === 'fieldHelp') return '字段说明'
+    return key
+  }
   const queued = [data, 'ready', '', draft, {}, '', '', false, null]
   let index = 0
   const react = {
@@ -210,7 +218,7 @@ test('the page renders its ready state with config, pending and allowlist data',
   const exports = loadClientModule(react)
   const registered = []
   exports.apply({
-    locale: { bind: () => key => key, register: () => () => {} },
+    locale: { bind: () => t, register: () => () => {} },
     slots: {
       inject: (_name, callback) => callback(),
       register: (options, component) => {
@@ -235,9 +243,45 @@ test('the page renders its ready state with config, pending and allowlist data',
   assert.match(rendered, /"type":"textarea"/)
   assert.match(rendered, /group_rules/)
   // The list and JSON fields use the same stacked full-width row layout as the
-  // Task Notifier and Root Temp Guard settings pages; the other four do not.
+  // Task Notifier and Root Temp Guard settings pages; the other five do not.
   assert.equal((rendered.match(/"className":"pg-row pg-row--wide"/g) || []).length, 2)
-  assert.equal((rendered.match(/"className":"pg-row"/g) || []).length, 4)
+  assert.equal((rendered.match(/"className":"pg-row"/g) || []).length, 5)
+  // The showInSettings explanation is a label info button + tooltip, not a
+  // persistent hint line under the checkbox.
+  assert.match(rendered, /"type":"button","className":"pg-info"/)
+  assert.match(rendered, /"aria-label":"字段说明"/)
+  assert.match(rendered, /"aria-describedby":"privacy-guard-showInSettings-hint"/)
+  assert.match(rendered, /"className":"pg-tip","id":"privacy-guard-showInSettings-hint","role":"tooltip"/)
+  assert.match(rendered, /DSH Settings entry hint\./)
+  assert.equal(rendered.includes('"className":"pg-hint"'), false)
+})
+
+test('hint bubble placement is clamped to the viewport and flips below its button', () => {
+  const { exports } = mount()
+  const { tipPlacement } = exports.__settings
+  const viewport = { width: 800, height: 600 }
+  assert.deepEqual(tipPlacement({ top: 240, bottom: 258, left: 40, width: 18 }, { width: 280, height: 54 }, viewport), {
+    left: 8,
+    top: 176,
+    placement: 'above',
+    arrow: 41,
+  })
+  assert.equal(
+    tipPlacement({ top: 240, bottom: 258, left: 760, width: 18 }, { width: 280, height: 54 }, viewport).left,
+    viewport.width - 280 - 8,
+  )
+  const flipped = tipPlacement({ top: 10, bottom: 28, left: 300, width: 18 }, { width: 280, height: 54 }, viewport)
+  assert.equal(flipped.placement, 'below')
+  assert.equal(flipped.top, 38)
+  const narrow = tipPlacement({ top: 240, bottom: 258, left: 100, width: 18 }, { width: 280, height: 54 }, {
+    width: 200,
+    height: 600,
+  })
+  assert.equal(narrow.left, 8)
+  assert.ok(narrow.arrow >= 14 && narrow.arrow <= 200 - 8 - 14)
+  assert.match(SOURCE, /\.pg-tip \{ position: fixed/)
+  assert.match(SOURCE, /\.pg-tip\[data-open\]/)
+  assert.doesNotMatch(SOURCE, /\.pg-info:hover \.pg-tip/)
 })
 
 test('Chinese and English dictionaries expose the same keys', () => {
@@ -273,8 +317,10 @@ test('the stylesheet only references published DSH theme tokens', () => {
   const match = SOURCE.match(/const CSS = `([\s\S]*?)`/)
   assert.ok(match, 'the page must ship its stylesheet')
   const tokens = [...match[1].matchAll(/var\((--[a-z0-9-]+)/gi)].map(entry => entry[1])
-  assert.equal(tokens.length > 0, true)
-  for (const token of tokens) {
+  // `--pg-tip-arrow` is the page-local arrow offset, not a theme value.
+  const themeTokens = tokens.filter(entry => !entry.startsWith('--pg-'))
+  assert.equal(themeTokens.length > 0, true)
+  for (const token of themeTokens) {
     assert.match(token, /^--dsw-(?:alias|specific|radius)-/, `${token} is not a published DSH theme token`)
   }
   assert.equal(match[1].includes('--dsw-color-'), false)

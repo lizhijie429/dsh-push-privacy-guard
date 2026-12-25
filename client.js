@@ -24,6 +24,18 @@ window.__ModuleLoader__.load({
     const { Menu, IconChevronDownOutlineRegular } = require('@deepseek-ai/dsh-client-ui-primitives/client')
     const h = React.createElement
 
+    /** Gap between a hint bubble and the info button it belongs to. */
+    const TIP_GAP = 10
+    /** Keep a hint bubble this far away from the viewport edges. */
+    const TIP_MARGIN = 8
+    /**
+     * Scroll handlers installed while a hint bubble is open, keyed by the
+     * button that opened it. The page is rendered inside the settings scroll
+     * pane, so scrolling moves the button away from a fixed bubble; the bubble
+     * closes instead of pointing at nothing.
+     */
+    const TIP_SCROLL_HIDERS = new WeakMap()
+
     /** Locale namespace of this page's copy. */
     const NS = 'settings.push-privacy-guard'
 
@@ -124,6 +136,7 @@ window.__ModuleLoader__.load({
       field_enabled: '启用插件',
       field_showInSettings: '在 DSH 设置弹窗中显示入口',
       field_showInSettings_hint: '开启后，DSH 设置弹窗的左侧导航会显示「推送隐私检查」；关闭后仍可从「插件」页点击插件行打开本页面。保存后立即生效。',
+      fieldHelp: '字段说明',
       field_interceptCommit: '检查 git commit',
       field_interceptPush: '检查 git push / gh repo sync',
       field_fullScanOnFirstPush: '首次推送全仓扫描',
@@ -251,6 +264,7 @@ window.__ModuleLoader__.load({
       field_enabled: 'Enable plugin',
       field_showInSettings: 'Show entry in DSH Settings dialog',
       field_showInSettings_hint: 'When on, “Push Privacy Guard” appears in the DSH Settings dialog navigation. When off, open this page from the plugin row on the Plugins page. Applies after saving.',
+      fieldHelp: 'Field help',
       field_interceptCommit: 'Check git commit',
       field_interceptPush: 'Check git push / gh repo sync',
       field_fullScanOnFirstPush: 'First-push full scan',
@@ -349,7 +363,18 @@ window.__ModuleLoader__.load({
 .pg-group-title { margin: 4px 0 0; color: var(--dsw-alias-label-secondary, rgba(127, 127, 127, 0.95)); font-size: 11px; line-height: 16px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
 .pg-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; align-items: start; padding: 7px 0; border-bottom: 0.5px solid var(--dsw-alias-border-l2, rgba(127, 127, 127, 0.18)); }
 .pg-row:last-child { border-bottom: 0; }
-.pg-row-label { grid-column: 1; grid-row: 1; min-width: 0; padding-top: 6px; font-size: 13px; line-height: 18px; }
+.pg-row-label { grid-column: 1; grid-row: 1; display: flex; align-items: center; gap: 6px; min-width: 0; padding-top: 6px; font-size: 13px; line-height: 18px; }
+.pg-row-label-text { min-width: 0; cursor: default; }
+.pg-info { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; margin: 0 -4px 0 -2px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--dsw-alias-label-secondary, rgba(127, 127, 127, 0.8)); font: inherit; cursor: help; }
+.pg-info:hover, .pg-info:focus-visible { color: var(--dsw-alias-brand-primary, #4c8dff); }
+.pg-info:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary, #4c8dff); outline-offset: 1px; }
+.pg-info svg { display: block; width: 14px; height: 14px; }
+.pg-tip { position: fixed; left: 0; top: 0; z-index: 60; box-sizing: border-box; width: max-content; max-width: min(280px, calc(100vw - 16px)); padding: 8px 12px; border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 6px; background: #303133; color: #fff; font-size: 12px; line-height: 18px; font-weight: 400; text-align: left; white-space: normal; overflow-wrap: anywhere; box-shadow: 0 8px 20px rgba(0, 0, 0, 0.18); opacity: 0; visibility: hidden; transform: translateY(4px); pointer-events: none; transition: opacity 0.18s ease, transform 0.18s ease, visibility 0.18s; }
+.pg-tip[data-placement="below"] { transform: translateY(-4px); }
+.pg-tip[data-open] { opacity: 1; visibility: visible; transform: translateY(0); }
+.pg-tip::after { content: ""; position: absolute; left: var(--pg-tip-arrow, 50%); width: 8px; height: 8px; border-radius: 1px; background: #303133; }
+.pg-tip:not([data-placement="below"])::after { top: 100%; transform: translate(-50%, -50%) rotate(45deg); }
+.pg-tip[data-placement="below"]::after { top: 0; transform: translate(-50%, -50%) rotate(45deg); }
 .pg-row-control { display: flex; grid-column: 2; grid-row: 1; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; }
 .pg-row-message { display: grid; grid-column: 2; grid-row: 2; width: 220px; max-width: 100%; }
 .pg-row--wide { grid-template-columns: minmax(0, 1fr); }
@@ -357,7 +382,6 @@ window.__ModuleLoader__.load({
 .pg-row--wide .pg-row-control { grid-column: 1; grid-row: 2; justify-content: flex-start; }
 .pg-row--wide .pg-row-message { grid-column: 1; grid-row: 3; width: auto; }
 .pg-error { margin: 0; color: var(--dsw-alias-state-error-primary, #d9534f); font-size: 11px; line-height: 16px; }
-.pg-hint { margin: 0; color: var(--dsw-alias-label-secondary, rgba(127, 127, 127, 0.95)); font-size: 11px; line-height: 16px; }
 .pg-error-note { margin: 0; color: var(--dsw-alias-state-error-primary, #d9534f); font-size: 12px; line-height: 18px; }
 .pg-input { width: 220px; max-width: 100%; box-sizing: border-box; height: 32px; padding: 0 10px; border: 0.5px solid var(--dsw-alias-border-l4, rgba(127, 127, 127, 0.38)); border-radius: 12px; background: var(--dsw-alias-bg-layer-1, transparent); color: var(--dsw-alias-label-primary, inherit); font: inherit; font-size: 14px; line-height: 22px; }
 .pg-input:hover:not(:disabled) { border-color: var(--dsw-alias-border-l3, rgba(127, 127, 127, 0.48)); }
@@ -633,6 +657,136 @@ window.__ModuleLoader__.load({
       const key = `field_${field.key}`
       const value = t(key)
       return value === key ? field.key : value
+    }
+
+    /**
+     * Compute where a hint bubble fits around its info button.
+     *
+     * The bubble is `position: fixed`, so the settings scroll pane can no
+     * longer clip it; it is centred on the button and then clamped to the
+     * viewport, flipping below the button when there is no room above. The
+     * arrow offset keeps the pointer on the button after horizontal clamping.
+     */
+    function tipPlacement(anchor, size, viewport) {
+      const width = Math.min(size.width, Math.max(0, viewport.width - TIP_MARGIN * 2))
+      const left = Math.min(
+        Math.max(TIP_MARGIN, anchor.left + anchor.width / 2 - width / 2),
+        Math.max(TIP_MARGIN, viewport.width - width - TIP_MARGIN),
+      )
+      const above = anchor.top - size.height - TIP_GAP >= TIP_MARGIN
+      const top = above ? anchor.top - size.height - TIP_GAP : anchor.bottom + TIP_GAP
+      const maxTop = Math.max(TIP_MARGIN, viewport.height - size.height - TIP_MARGIN)
+      const arrow = Math.min(Math.max(anchor.left + anchor.width / 2 - left, 14), Math.max(14, width - 14))
+      return {
+        left: Math.round(left),
+        top: Math.round(Math.min(Math.max(TIP_MARGIN, top), maxTop)),
+        placement: above ? 'above' : 'below',
+        arrow: Math.round(arrow),
+      }
+    }
+
+    /**
+     * Reveal one hint bubble. The bubble is invisible while hidden but still
+     * laid out, so its size can be measured before placement; measuring at the
+     * viewport origin keeps the previous position out of that measurement.
+     */
+    function showTip(info) {
+      if (!info || typeof info.querySelector !== 'function') return
+      const tip = info.querySelector('.pg-tip')
+      const view = info.ownerDocument?.defaultView
+      if (tip === null || view === undefined || view === null) return
+      hideTip(info)
+      tip.style.maxWidth = ''
+      tip.style.left = '0px'
+      tip.style.top = '0px'
+      const viewport = { width: view.innerWidth, height: view.innerHeight }
+      let size = { width: tip.offsetWidth, height: tip.offsetHeight }
+      const limit = Math.max(0, viewport.width - TIP_MARGIN * 2)
+      if (size.width > limit) {
+        tip.style.maxWidth = `${limit}px`
+        size = { width: tip.offsetWidth, height: tip.offsetHeight }
+      }
+      const box = tipPlacement(info.getBoundingClientRect(), size, viewport)
+      tip.style.left = `${box.left}px`
+      tip.style.top = `${box.top}px`
+      tip.style.setProperty('--pg-tip-arrow', `${box.arrow}px`)
+      tip.dataset.placement = box.placement
+      tip.dataset.open = 'true'
+      info.setAttribute('aria-expanded', 'true')
+      const onScroll = () => hideTip(info)
+      TIP_SCROLL_HIDERS.set(info, onScroll)
+      view.addEventListener('scroll', onScroll, true)
+    }
+
+    /**
+     * Hide one hint bubble and release the scroll listener installed by
+     * {@link showTip}.
+     */
+    function hideTip(info) {
+      if (!info) return
+      const tip = typeof info.querySelector === 'function' ? info.querySelector('.pg-tip') : null
+      if (tip !== null) {
+        delete tip.dataset.open
+        delete tip.dataset.placement
+        tip.style.left = ''
+        tip.style.top = ''
+        tip.style.maxWidth = ''
+        tip.style.removeProperty('--pg-tip-arrow')
+      }
+      try {
+        info.setAttribute('aria-expanded', 'false')
+      } catch {
+        // A detached node during teardown is not an error.
+      }
+      const onScroll = TIP_SCROLL_HIDERS.get(info)
+      if (onScroll === undefined) return
+      info.ownerDocument?.defaultView?.removeEventListener('scroll', onScroll, true)
+      TIP_SCROLL_HIDERS.delete(info)
+    }
+
+    /**
+     * Small focusable info affordance after a field label: hovering, focusing
+     * or pressing it reveals the row hint in a viewport-clamped dark bubble.
+     * The bubble carries the hint id, so the row's control and the button
+     * itself are described by the same text for screen readers, and
+     * `aria-expanded` reports whether the hint is currently shown.
+     */
+    function fieldInfo(text, id, label) {
+      if (text === undefined || text === null || String(text).length === 0) return null
+      return h(
+        'button',
+        {
+          type: 'button',
+          className: 'pg-info',
+          'aria-label': label ?? text,
+          'aria-describedby': id,
+          'aria-expanded': 'false',
+          onMouseEnter: event => showTip(event.currentTarget),
+          onMouseLeave: event => hideTip(event.currentTarget),
+          onFocus: event => showTip(event.currentTarget),
+          onBlur: event => hideTip(event.currentTarget),
+          onKeyDown: event => {
+            if (event.key === 'Escape') {
+              hideTip(event.currentTarget)
+              event.currentTarget.blur?.()
+            }
+          },
+        },
+        h(
+          'svg',
+          { viewBox: '0 0 16 16', 'aria-hidden': 'true', focusable: 'false' },
+          h('circle', { cx: 8, cy: 8, r: 6.4, fill: 'none', stroke: 'currentColor', strokeWidth: 1.3 }),
+          h('circle', { cx: 8, cy: 5.1, r: 0.95, fill: 'currentColor' }),
+          h('path', {
+            d: 'M8 7.3v3.9',
+            fill: 'none',
+            stroke: 'currentColor',
+            strokeWidth: 1.3,
+            strokeLinecap: 'round',
+          }),
+        ),
+        h('span', { className: 'pg-tip', id, role: 'tooltip' }, text),
+      )
     }
 
     /** Localize a known enum value, falling back to the value itself. */
@@ -1020,11 +1174,16 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function renderField(field) {
+      function renderField(field) {
         const id = `privacy-guard-${field.key}`
         const value = draft[field.key]
         const fieldError = errors[field.key]
+        const hintKey = `field_${field.key}_hint`
+        const hintText = field.hint === undefined ? undefined : t(hintKey)
+        const fieldHint = hintText !== undefined && hintText !== hintKey && hintText.length > 0 ? hintText : undefined
+        const hintId = fieldHint === undefined ? undefined : `${id}-hint`
         const errorId = fieldError === undefined ? undefined : `${id}-error`
+        const describedBy = [hintId, errorId].filter(Boolean).join(' ') || undefined
         const wide = field.type === 'list' || field.type === 'json'
         let control
         if (field.type === 'boolean') {
@@ -1035,7 +1194,7 @@ window.__ModuleLoader__.load({
             checked: value === true,
             disabled: busy,
             'aria-invalid': fieldError === undefined ? undefined : 'true',
-            'aria-describedby': errorId,
+            'aria-describedby': describedBy,
             onChange: event => update(field.key, event.target.checked),
           })
         } else if (field.type === 'enum') {
@@ -1045,7 +1204,7 @@ window.__ModuleLoader__.load({
             options: (field.options || []).map(option => ({ id: option, label: t(`option_${option}`) })),
             disabled: busy,
             ariaInvalid: fieldError === undefined ? undefined : 'true',
-            ariaDescribedby: errorId,
+            ariaDescribedby: describedBy,
             onChange: next => update(field.key, next),
           })
         } else if (field.type === 'number') {
@@ -1058,7 +1217,7 @@ window.__ModuleLoader__.load({
             value: value ?? '',
             disabled: busy,
             'aria-invalid': fieldError === undefined ? undefined : 'true',
-            'aria-describedby': errorId,
+            'aria-describedby': describedBy,
             onChange: event => update(field.key, event.target.value),
           })
         } else if (field.type === 'list' || field.type === 'json') {
@@ -1072,7 +1231,7 @@ window.__ModuleLoader__.load({
             autoComplete: 'off',
             placeholder: field.type === 'json' ? '[]' : '',
             'aria-invalid': fieldError === undefined ? undefined : 'true',
-            'aria-describedby': errorId,
+            'aria-describedby': describedBy,
             onChange: event => update(field.key, event.target.value),
           })
         } else {
@@ -1085,26 +1244,23 @@ window.__ModuleLoader__.load({
             spellCheck: false,
             autoComplete: 'off',
             'aria-invalid': fieldError === undefined ? undefined : 'true',
-            'aria-describedby': errorId,
+            'aria-describedby': describedBy,
             onChange: event => update(field.key, event.target.value),
           })
         }
-        const hintKey = `field_${field.key}_hint`
-        const hintText = field.hint === undefined ? undefined : t(hintKey)
-        const fieldHint = hintText !== undefined && hintText !== hintKey ? hintText : undefined
         const message =
-          fieldError === undefined && fieldHint === undefined
+          fieldError === undefined
             ? null
-            : h(
-                'div',
-                { className: 'pg-row-message' },
-                fieldError === undefined ? null : h('p', { id: errorId, className: 'pg-error' }, fieldError),
-                fieldHint === undefined ? null : h('p', { className: 'pg-hint' }, fieldHint),
-              )
+            : h('div', { className: 'pg-row-message' }, h('p', { id: errorId, className: 'pg-error' }, fieldError))
         return h(
           'div',
           { key: field.key, className: wide ? 'pg-row pg-row--wide' : 'pg-row' },
-          h('label', { className: 'pg-row-label', htmlFor: id }, fieldLabel(t, field)),
+          h(
+            'div',
+            { className: 'pg-row-label' },
+            h('label', { className: 'pg-row-label-text', htmlFor: id }, fieldLabel(t, field)),
+            fieldInfo(fieldHint, hintId, t('fieldHelp')),
+          ),
           h('div', { className: 'pg-row-control' }, control),
           message,
         )
@@ -1511,6 +1667,7 @@ window.__ModuleLoader__.load({
       ROW_ID,
       PACKAGE_NAME,
       GROUPS,
+      tipPlacement,
       zh,
       en,
     }
