@@ -1,6 +1,6 @@
 {
   "name": "dsh-push-privacy-guard",
-  "version": "0.6.9",
+  "version": "0.6.10",
   "description": "DSH Host plugin: privacy-check git commit / push (and gh repo sync) before upload; asks the user through the DSH approval UI and keeps approved items in a manageable whitelist.",
   "type": "module",
   "main": "index.mjs",
@@ -47,7 +47,8 @@
       "inject": [
         "@deepseek-ai/dsh-client-locale",
         "@deepseek-ai/dsh-client-ui-primitives",
-        "@deepseek-ai/dsh-client-ui-settings"
+        "@deepseek-ai/dsh-client-ui-settings",
+        "@deepseek-ai/dsh-client-ui-plugin-manager"
       ]
     }
   },
@@ -65,7 +66,7 @@
     "type": "git",
     "url": "git+https://github.com/lizhijie429/dsh-push-privacy-guard.git"
   },
-  "homepage": "https://github.com/lizhijie429/dsh-push-privacy-guard#readme",
+  "homepage": "https://lizhijie429.github.io/dsh-push-privacy-guard/",
   "bugs": {
     "url": "https://github.com/lizhijie429/dsh-push-privacy-guard/issues"
   }

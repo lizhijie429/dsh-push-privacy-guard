@@ -631,3 +631,30 @@ test('scanFullRepo lists the whole tree regardless of cwd', async () => {
   const treeCall = run.calls.find(args => args[0] === 'ls-tree')
   assert.ok(treeCall.includes('--full-tree'))
 })
+
+test('parsePatch treats a +++ line inside an open hunk as added content', () => {
+  const patch = [
+    'diff --git a/notes.txt b/notes.txt',
+    'index 1111111..2222222 100644',
+    '--- a/notes.txt',
+    '+++ b/notes.txt',
+    '@@ -1,0 +2 @@ base',
+    '+++ sk-proj-' + 'B'.repeat(28),
+    'diff --git a/next.txt b/next.txt',
+    '--- /dev/null',
+    '+++ b/next.txt',
+    '@@ -0,0 +1 @@',
+    '+ordinary',
+    '',
+  ].join('\n')
+  assert.deepEqual(parsePatch(patch), [
+    { file: 'notes.txt', line: 2, text: '++ sk-proj-' + 'B'.repeat(28) },
+    { file: 'next.txt', line: 1, text: 'ordinary' },
+  ])
+})
+
+test('parseLsTree reads git ls-tree --long sizes padded with multiple spaces', () => {
+  const oid = '1'.repeat(40)
+  const stdout = '100644 blob ' + oid + '      37\tsecret.txt\u0000'
+  assert.deepEqual(parseLsTree(stdout), [{ mode: '100644', type: 'blob', oid, size: 37, path: 'secret.txt' }])
+})

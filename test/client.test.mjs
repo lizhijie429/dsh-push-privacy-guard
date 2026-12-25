@@ -42,7 +42,7 @@ function loadClientModule(reactOverride) {
   return exports
 }
 
-function mount() {
+function mount({ showInSettings = true, publish = true } = {}) {
   const exports = loadClientModule()
   const registered = []
   const dictionaries = []
@@ -57,14 +57,18 @@ function mount() {
     slots: {
       inject(name, callback) {
         assert.ok(
-          name === 'settings.section' || name === 'settings.section.icon',
+          name === 'settings.section' || name === 'settings.section.icon' || name === 'plugins.row.config',
           `unexpected slot inject: ${name}`,
         )
         return callback()
       },
       register(options, component) {
-        registered.push({ options, component })
-        return () => {}
+        const entry = { options, component }
+        registered.push(entry)
+        return () => {
+          const index = registered.indexOf(entry)
+          if (index !== -1) registered.splice(index, 1)
+        }
       },
     },
     effect(effect) {
@@ -72,17 +76,26 @@ function mount() {
     },
   }
   exports.apply(ctx)
+  if (publish) {
+    exports.__settings.publishSettingsEntryVisibility({
+      fields: [{ key: 'showInSettings', value: showInSettings }],
+    })
+  }
   return { exports, registered, dictionaries }
 }
 
-test('the client registers one in-app settings section and its navigation icon', () => {
+test('the client registers the plugin row page plus the opted-in settings section and icon', () => {
   const { exports, registered, dictionaries } = mount()
   assert.deepEqual(exports.inject, ['slots', 'locale'])
-  assert.equal(registered.length, 2)
+  assert.equal(registered.length, 3)
   const entry = registered.find(item => item.options.name === 'settings.section')
   const icon = registered.find(item => item.options.name === 'settings.section.icon')
+  const row = registered.find(item => item.options.name === 'plugins.row.config')
   assert.ok(entry, 'settings.section contribution')
   assert.ok(icon, 'settings.section.icon contribution')
+  assert.ok(row, 'plugins.row.config keeps the plugin page reachable without the Settings entry')
+  assert.equal(row.options.key, 'dsh-push-privacy-guard#push-privacy-guard')
+  assert.equal(row.options.order, 40)
   assert.equal(entry.options.name, 'settings.section')
   assert.equal(entry.options.id, 'push-privacy-guard')
   assert.equal(entry.options.order, 80)
@@ -105,15 +118,39 @@ test('the client registers one in-app settings section and its navigation icon',
   assert.equal(dictionaries[0].ns, 'settings.push-privacy-guard')
 })
 
-test('the settings navigation keeps the restored plugin name', () => {
+test('both settings positions use the same plugin title as the Plugins page', () => {
   const { exports } = mount()
-  // 0.5.0 rebuilt the page and used the long page heading as the navigation
-  // label; the section is the plugin name users and the docs know as 隐私检查.
-  assert.equal(exports.__settings.zh.label, '隐私检查')
-  assert.equal(exports.__settings.en.label, 'Privacy Guard')
-  // The heading inside the page keeps the descriptive copy.
-  assert.equal(exports.__settings.zh.title, '提交推送隐私检查')
-  assert.equal(exports.__settings.en.title, 'Commit & push privacy check')
+  assert.equal(exports.__settings.zh.label, '推送隐私检查')
+  assert.equal(exports.__settings.zh.title, '推送隐私检查')
+  assert.equal(exports.__settings.en.label, 'Push Privacy Guard')
+  assert.equal(exports.__settings.en.title, 'Push Privacy Guard')
+  assert.equal(typeof exports.__settings.zh.field_showInSettings, 'string')
+  assert.equal(typeof exports.__settings.zh.field_showInSettings_hint, 'string')
+  assert.equal(typeof exports.__settings.en.field_showInSettings_hint, 'string')
+})
+
+test('the DSH Settings entry is hidden by default and follows showInSettings live', () => {
+  const hidden = mount({ publish: false })
+  assert.equal(hidden.registered.length, 1)
+  assert.equal(hidden.registered[0].options.name, 'plugins.row.config')
+  assert.equal(hidden.registered.some(entry => entry.options.name === 'settings.section'), false)
+  assert.equal(hidden.registered.some(entry => entry.options.name === 'settings.section.icon'), false)
+
+  hidden.exports.__settings.publishSettingsEntryVisibility({
+    fields: [{ key: 'showInSettings', value: true }],
+  })
+  assert.ok(hidden.registered.some(entry => entry.options.name === 'settings.section'))
+  assert.ok(hidden.registered.some(entry => entry.options.name === 'settings.section.icon'))
+
+  hidden.exports.__settings.publishSettingsEntryVisibility({
+    fields: [{ key: 'showInSettings', value: false }],
+  })
+  assert.equal(hidden.registered.some(entry => entry.options.name === 'settings.section'), false)
+  assert.ok(hidden.registered.some(entry => entry.options.name === 'plugins.row.config'))
+
+  const off = mount({ showInSettings: false })
+  assert.equal(off.registered.length, 1)
+  assert.equal(off.registered[0].options.name, 'plugins.row.config')
 })
 
 test('the page renders its hero and loading state without a DOM', () => {
@@ -183,6 +220,7 @@ test('the page renders its ready state with config, pending and allowlist data',
     },
     effect: effect => effect(),
   })
+  exports.__settings.publishSettingsEntryVisibility({ fields: [{ key: 'showInSettings', value: true }] })
   let element = registered.find(item => item.options.name === 'settings.section').component({ close() {} })
   while (element !== null && typeof element === 'object' && typeof element.type === 'function') {
     element = element.type(element.props)

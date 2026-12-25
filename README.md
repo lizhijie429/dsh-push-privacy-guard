@@ -49,7 +49,7 @@ Web / headless / 自建 profile：
 dsh plugin --profile web add dsh-push-privacy-guard
 ```
 
-安装后打开 **设置 → 隐私检查**。日志默认位于 `~/.dsh/push-privacy-guard/push-privacy-guard.log`。
+安装后，在 **插件** 页找到已安装的插件包，点击「包含的组件」中的 **推送隐私检查 ›** 打开插件设置页。DSH 设置弹窗入口默认关闭（`showInSettings: false`）；如需在 **设置 → 推送隐私检查** 中出现入口，请在插件设置页勾选「在 DSH 设置弹窗中显示入口」并保存。日志默认位于 `~/.dsh/push-privacy-guard/push-privacy-guard.log`。
 
 > 请从 npm 安装，不要把插件目录用绝对路径插入 profile patch。旧版按绝对路径安装时，先删除残留的 `- insert:` 条目，再重新安装。
 
@@ -70,11 +70,18 @@ dsh plugin --profile web add dsh-push-privacy-guard
 
 对话内也可使用 `privacy_guard` 工具查看、放行或撤销；工具写操作会再次请求 DSH 审批。
 
+## 设置入口
+
+插件设置页始终可以从 **插件** 页打开：进入已安装的插件包，在「包含的组件」中点击 **推送隐私检查 ›**。
+
+**DSH 设置弹窗入口**（`showInSettings`，默认 `false`）：在插件设置页勾选「在 DSH 设置弹窗中显示入口」并保存后，**设置** 弹窗左侧导航会显示「推送隐私检查」；取消勾选并保存即可移除。修改保存后即时生效。
+
 ## 基本配置
 
 | 字段 | 默认值 | 说明 |
 | --- | --- | --- |
 | `enabled` | `true` | 总开关 |
+| `showInSettings` | `false` | 是否在 DSH 设置弹窗左侧导航显示入口；默认关闭，开启后仍保留插件页入口 |
 | `interceptCommit` | `true` | 检查 `git commit` |
 | `interceptPush` | `true` | 检查 `git push` / `gh repo sync` |
 | `fullScanOnFirstPush` | `ask` | 首次推送全仓扫描：`ask` / `always` / `never` |
@@ -89,7 +96,7 @@ dsh plugin --profile web add dsh-push-privacy-guard
 | `maxApprovalItems` | `20` | 审批面板最多展示条数 |
 | `gitTimeoutMs` | `20000` | 单次 Git 命令超时 |
 
-设置页现在展示全部 25 项配置：基础/审批策略/项目白名单之外，还包含 `disableRules`、`extraRules`（JSON 文本）、`ignorePaths`、三个路径字段以及全部扫描上限。`trustProjectWhitelist=false` 只忽略仓库中的放行条目，项目级撤销仍然生效；修改日志、规则或忽略路径后会立即应用到运行中的守卫。完整字段和自定义格式见包的 `lib/schema.mjs`。配置也可写在 profile patch 的 `- id: push-privacy-guard` 下。
+设置页现在展示全部 26 项配置：基础/审批策略/项目白名单之外，还包含 `disableRules`、`extraRules`（JSON 文本）、`ignorePaths`、三个路径字段以及全部扫描上限。`trustProjectWhitelist=false` 只忽略仓库中的放行条目，项目级撤销仍然生效；修改日志、规则或忽略路径后会立即应用到运行中的守卫。完整字段和自定义格式见包的 `lib/schema.mjs`。配置也可写在 profile patch 的 `- id: push-privacy-guard` 下。
 
 ## 识别范围
 
@@ -102,6 +109,14 @@ dsh plugin --profile web add dsh-push-privacy-guard
 - DSH 0.3 的 `bash` / `pwsh` 是持久会话：守卫按 rc.5 的“仅 `command` 参数”工具形状（或旧版 description 中的 `persistent`）识别，跨调用跟踪 Set-Location / cd 与环境变量污染；对显式绝对路径或可解析的已跟踪 cwd 正常扫描，括号子 shell、管线/条件/控制块、动态变量调用以及 `GIT_DIR` / `GIT_WORK_TREE` 环境覆盖等无法证明位置的情况默认拒绝，可设 `unresolvedRepo` / `persistentShellCommits` 为 `allow` 尽力扫描。
 - 远程执行主机（`exec.host`）上的 commit/push 一律拒绝。
 - 规则库之外的泄露形式仍可能漏检；建议同时启用 Git 平台 secret scanning。
+
+## 0.6.10 修复
+
+- 新增可选 DSH 设置弹窗入口 `showInSettings`（默认 `false`，插件页入口始终保留）；设置页现在展示全部 26 项配置。
+- 修复 push 参数绕过：支持 last-one-wins 的 `--no-dry-run` / `--no-delete` / `--no-force-with-lease` 等否定选项，正确解析 `--branches`、`--follow-tags` 与 `push.followTags` 配置，并识别 `sudo` / `time` / `env` / `nice` / `timeout` 等命令前缀选项。
+- 扩展命令检查：递归扫描 `$()`、反引号、`eval`、`xargs` 与 `find -exec/-execdir`；支持内联 `git -c alias.x=...` 展开，shell 别名（`!`）按 `shell-expansion` 失败关闭。
+- 补全推送与提交扫描：覆盖全部分支、仅通过 tag 可达的提交、merge commit 冲突解决内容，以及 `git add :/`、pathspec magic 和 `--pathspec-from-file`；修复 `+++ ` 新增行误判为补丁文件头与 `git ls-tree --long` 多空格 size 解析。
+- 持久 shell 识别优先使用仅含 `command` 的参数 schema，避免可配置 description 导致误判。新增真实 Git 回归；完整测试 264 项全部通过。
 
 ## 0.6.9 修复
 

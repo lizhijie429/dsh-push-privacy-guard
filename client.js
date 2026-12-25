@@ -1,6 +1,9 @@
 /**
- * Browser half of dsh-push-privacy-guard: one React settings page registered in
- * the `settings.section` slot.
+ * Browser half of dsh-push-privacy-guard: one React settings page. The page is
+ * always registered under `plugins.row.config` (key
+ * `dsh-push-privacy-guard#push-privacy-guard`); the `settings.section` slot and
+ * its navigation icon are registered only while `showInSettings` is true
+ * (default false), following the value reported by the settings API.
  *
  * The page is rendered by the DSH Web client itself — no host-served HTML and
  * no iframe — so it inherits the host theme (`--dsw-alias-*` tokens), light and
@@ -34,6 +37,31 @@ window.__ModuleLoader__.load({
     /** Masked status API served by the host plugin. */
     const API = '/privacy-guard/api'
 
+    /** Loader row id / settings section id and the key suffix of `plugins.row.config`. */
+    const ROW_ID = 'push-privacy-guard'
+    /** Package name; plugin-manager row key is `<package>#<row id>`. */
+    const PACKAGE_NAME = 'dsh-push-privacy-guard'
+
+    /** Whether the opt-in DSH Settings dialog entry is currently installed. */
+    let showInSettingsEntry = false
+    /** Installed by apply() to reconcile the optional settings.section slot. */
+    let syncSettingsEntry = () => {}
+
+    /**
+     * Adopt the `showInSettings` value reported by the status API. The plugin
+     * page calls this after every load/save so the DSH Settings entry follows
+     * the saved value without a page refresh.
+     * @param {any} payload - `GET /privacy-guard/api` response
+     */
+    function publishSettingsEntryVisibility(payload) {
+      const fields = Array.isArray(payload?.fields) ? payload.fields : []
+      const field = fields.find(item => item?.key === 'showInSettings')
+      const next = field !== undefined ? field.value === true : payload?.config?.showInSettings === true
+      if (next === showInSettingsEntry) return
+      showInSettingsEntry = next
+      syncSettingsEntry()
+    }
+
     /**
      * Remembered repository path for the project allowlist card. The key is
      * kept from the former standalone page so an existing path survives the
@@ -45,11 +73,11 @@ window.__ModuleLoader__.load({
     const GROUPS = ['basic', 'policy', 'project', 'rules', 'limits', 'advanced']
 
     const zh = {
-      // Settings → navigation label. Keep this the plugin's display name: the
-      // page heading below is longer, but the sidebar entry is what the docs
-      // call 「隐私检查」 and what users look for.
-      label: '隐私检查',
-      title: '提交推送隐私检查',
+      // Settings → navigation label and page heading. Both use the plugin's
+      // display name so the two settings surfaces stay consistent with the
+      // plugin card on the Plugins page.
+      label: '推送隐私检查',
+      title: '推送隐私检查',
       subtitle: 'Push Privacy Guard · 全局 / 项目 / 会话放行与插件配置',
       loading: '加载中…',
       loadFailed: '加载失败：',
@@ -94,6 +122,8 @@ window.__ModuleLoader__.load({
       group_limits: '限制',
       group_advanced: '高级路径',
       field_enabled: '启用插件',
+      field_showInSettings: '在 DSH 设置弹窗中显示入口',
+      field_showInSettings_hint: '开启后，DSH 设置弹窗的左侧导航会显示「推送隐私检查」；关闭后仍可从「插件」页点击插件行打开本页面。保存后立即生效。',
       field_interceptCommit: '检查 git commit',
       field_interceptPush: '检查 git push / gh repo sync',
       field_fullScanOnFirstPush: '首次推送全仓扫描',
@@ -172,9 +202,9 @@ window.__ModuleLoader__.load({
     }
 
     const en = {
-      // Settings → navigation label; see the note in the Chinese dictionary.
-      label: 'Privacy Guard',
-      title: 'Commit & push privacy check',
+      // Settings → navigation label and page heading; see the Chinese note.
+      label: 'Push Privacy Guard',
+      title: 'Push Privacy Guard',
       subtitle: 'Push Privacy Guard · global, project and session approvals plus plugin configuration',
       loading: 'Loading…',
       loadFailed: 'Failed to load: ',
@@ -219,6 +249,8 @@ window.__ModuleLoader__.load({
       group_limits: 'Limits',
       group_advanced: 'Advanced paths',
       field_enabled: 'Enable plugin',
+      field_showInSettings: 'Show entry in DSH Settings dialog',
+      field_showInSettings_hint: 'When on, “Push Privacy Guard” appears in the DSH Settings dialog navigation. When off, open this page from the plugin row on the Plugins page. Applies after saving.',
       field_interceptCommit: 'Check git commit',
       field_interceptPush: 'Check git push / gh repo sync',
       field_fullScanOnFirstPush: 'First-push full scan',
@@ -325,6 +357,7 @@ window.__ModuleLoader__.load({
 .pg-row--wide .pg-row-control { grid-column: 1; grid-row: 2; justify-content: flex-start; }
 .pg-row--wide .pg-row-message { grid-column: 1; grid-row: 3; width: auto; }
 .pg-error { margin: 0; color: var(--dsw-alias-state-error-primary, #d9534f); font-size: 11px; line-height: 16px; }
+.pg-hint { margin: 0; color: var(--dsw-alias-label-secondary, rgba(127, 127, 127, 0.95)); font-size: 11px; line-height: 16px; }
 .pg-error-note { margin: 0; color: var(--dsw-alias-state-error-primary, #d9534f); font-size: 12px; line-height: 18px; }
 .pg-input { width: 220px; max-width: 100%; box-sizing: border-box; height: 32px; padding: 0 10px; border: 0.5px solid var(--dsw-alias-border-l4, rgba(127, 127, 127, 0.38)); border-radius: 12px; background: var(--dsw-alias-bg-layer-1, transparent); color: var(--dsw-alias-label-primary, inherit); font: inherit; font-size: 14px; line-height: 22px; }
 .pg-input:hover:not(:disabled) { border-color: var(--dsw-alias-border-l3, rgba(127, 127, 127, 0.48)); }
@@ -640,6 +673,12 @@ window.__ModuleLoader__.load({
       )
     }
 
+    /** Plugin-manager row page: the Plugins page already shows the row title. */
+    function RowConfigPage(props) {
+      if (props.view !== undefined && props.view !== 'page') return null
+      return h(SettingsPage, { ...props, showHeader: false })
+    }
+
     function SettingsPage(props) {
       const t = translate(props)
       const [data, setData] = React.useState(null)
@@ -669,6 +708,7 @@ window.__ModuleLoader__.load({
         const query = target.length > 0 ? `?cwd=${encodeURIComponent(target)}` : ''
         try {
           const payload = await request(`${API}${query}`)
+          publishSettingsEntryVisibility(payload)
           setData(payload)
           // A status refresh (a refresh button, an allow/revoke, loading a
           // project) must not throw away config edits the user has not saved.
@@ -809,6 +849,7 @@ window.__ModuleLoader__.load({
         void load(next, { reseed: false })
       }
 
+      const showHeader = props.showHeader !== false
       const hero = h(
         'header',
         { className: 'pg-hero' },
@@ -828,7 +869,7 @@ window.__ModuleLoader__.load({
           'section',
           { className: 'pg-page', 'aria-busy': busy ? 'true' : undefined },
           h('style', null, CSS),
-          hero,
+          showHeader ? hero : null,
           ...children,
           toast === null
             ? null
@@ -1048,14 +1089,24 @@ window.__ModuleLoader__.load({
             onChange: event => update(field.key, event.target.value),
           })
         }
+        const hintKey = `field_${field.key}_hint`
+        const hintText = field.hint === undefined ? undefined : t(hintKey)
+        const fieldHint = hintText !== undefined && hintText !== hintKey ? hintText : undefined
+        const message =
+          fieldError === undefined && fieldHint === undefined
+            ? null
+            : h(
+                'div',
+                { className: 'pg-row-message' },
+                fieldError === undefined ? null : h('p', { id: errorId, className: 'pg-error' }, fieldError),
+                fieldHint === undefined ? null : h('p', { className: 'pg-hint' }, fieldHint),
+              )
         return h(
           'div',
           { key: field.key, className: wide ? 'pg-row pg-row--wide' : 'pg-row' },
           h('label', { className: 'pg-row-label', htmlFor: id }, fieldLabel(t, field)),
           h('div', { className: 'pg-row-control' }, control),
-          fieldError === undefined
-            ? null
-            : h('div', { className: 'pg-row-message' }, h('p', { id: errorId, className: 'pg-error' }, fieldError)),
+          message,
         )
       }
 
@@ -1358,45 +1409,88 @@ window.__ModuleLoader__.load({
         () => ctx.locale.register(NS, { zh, en }),
         'push-privacy-guard: settings dictionaries',
       )
-      // Settings navigation icon: the shell renders the button/label and asks
-      // for this artwork with `{ size, active }`; the id must equal the
-      // `settings.section` id, otherwise the shell keeps its default glyph.
+      // The plugin-manager row page is always available from the Plugins page.
       ctx.effect(
         () =>
-          ctx.slots.inject('settings.section.icon', () =>
-            ctx.slots.register(
-              { name: 'settings.section.icon', id: 'push-privacy-guard' },
-              ({ size = 18, active = false } = {}) =>
-                h('span', {
-                  'aria-hidden': 'true',
-                  style: {
-                    display: 'inline-flex',
-                    width: size,
-                    height: size,
-                  },
-                  dangerouslySetInnerHTML: { __html: SECTION_ICON },
-                }),
-            ),
-          ),
-        'push-privacy-guard: settings section icon',
-      )
-      ctx.effect(
-        () =>
-          ctx.slots.inject('settings.section', () =>
+          ctx.slots.inject('plugins.row.config', () =>
             ctx.slots.register(
               {
-                name: 'settings.section',
-                id: 'push-privacy-guard',
-                // Settings nav slot: official sections use -10/0/10/20; the
-                // three plugin pages share 60/70/80 so their order is stable.
-                order: 80,
-                label: () => t('label'),
+                name: 'plugins.row.config',
+                id: ROW_ID,
+                key: `${PACKAGE_NAME}#${ROW_ID}`,
+                order: 40,
+                locale: NS,
+                label: () => t('title'),
               },
-              () => h(SettingsPage, { t }),
+              props => h(RowConfigPage, { ...props, t }),
             ),
           ),
-        'push-privacy-guard: settings section',
+        'push-privacy-guard: row configure page',
       )
+      // The DSH Settings dialog entry is opt-in through `showInSettings`.
+      const registerSettingsEntry = () => {
+        // The shell renders the button/label and asks for this artwork with
+        // `{ size, active }`; the id must equal the settings.section id.
+        const offIcon = ctx.slots.inject('settings.section.icon', () =>
+          ctx.slots.register(
+            { name: 'settings.section.icon', id: ROW_ID },
+            ({ size = 18, active = false } = {}) =>
+              h('span', {
+                'aria-hidden': 'true',
+                style: {
+                  display: 'inline-flex',
+                  width: size,
+                  height: size,
+                },
+                dangerouslySetInnerHTML: { __html: SECTION_ICON },
+              }),
+          ),
+        )
+        const offSection = ctx.slots.inject('settings.section', () =>
+          ctx.slots.register(
+            {
+              name: 'settings.section',
+              id: ROW_ID,
+              // Settings nav slot: official pages use -10/0/10/20; the plugin
+              // pages share 60/70/80 so their order stays stable.
+              order: 80,
+              label: () => t('label'),
+            },
+            () => h(SettingsPage, { t }),
+          ),
+        )
+        return () => {
+          if (typeof offSection === 'function') offSection()
+          if (typeof offIcon === 'function') offIcon()
+        }
+      }
+      let disposeEntry = null
+      const sync = () => {
+        if (showInSettingsEntry && disposeEntry === null) {
+          disposeEntry = registerSettingsEntry()
+        } else if (!showInSettingsEntry && disposeEntry !== null) {
+          const dispose = disposeEntry
+          disposeEntry = null
+          dispose()
+        }
+      }
+      syncSettingsEntry = sync
+      ctx.effect(() => {
+        sync()
+        return () => {
+          syncSettingsEntry = () => {}
+          if (disposeEntry !== null) {
+            const dispose = disposeEntry
+            disposeEntry = null
+            dispose()
+          }
+        }
+      }, 'push-privacy-guard: settings entry visibility')
+      // Discover the persisted opt-in value on startup. Settings changes made
+      // through the page are published from load() after every save.
+      if (typeof window !== 'undefined' && typeof window.fetch === 'function') {
+        void request(API).then(publishSettingsEntryVisibility).catch(() => {})
+      }
     }
 
     const exports = { apply, inject, NS }
@@ -1413,6 +1507,9 @@ window.__ModuleLoader__.load({
       draftValues,
       isConflictFailure,
       isSettingsApiUnavailable,
+      publishSettingsEntryVisibility,
+      ROW_ID,
+      PACKAGE_NAME,
       GROUPS,
       zh,
       en,

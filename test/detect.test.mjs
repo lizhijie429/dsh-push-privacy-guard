@@ -14,12 +14,25 @@ test('detects a plain git push', () => {
   assert.equal(op.kind, 'push')
   assert.equal(op.cwd, path.resolve(SESSION_CWD))
   assert.deepEqual(op.positional, [])
-  assert.deepEqual(op.flags, { delete: false, all: false, mirror: false, force: false, tags: false, dryRun: false })
+  assert.deepEqual(op.flags, { delete: false, all: false, branches: false, mirror: false, force: false, tags: false, followTags: null, dryRun: false })
 })
 
 test('detects dry-run pushes', () => {
   assert.equal(detect('git push --dry-run origin main')[0].flags.dryRun, true)
   assert.equal(detect('git push -n origin main')[0].flags.dryRun, true)
+})
+
+test('parses negated push switches with last-one-wins semantics', () => {
+  assert.equal(detect('git push --dry-run --no-dry-run origin main')[0].flags.dryRun, false)
+  assert.equal(detect('git push --no-dry-run --dry-run origin main')[0].flags.dryRun, true)
+  assert.equal(detect('git push --delete --no-delete origin main')[0].flags.delete, false)
+  assert.equal(detect('git push --no-delete --delete origin main')[0].flags.delete, true)
+  assert.equal(detect('git push --branches origin')[0].flags.branches, true)
+  assert.equal(detect('git push --branches --no-branches origin')[0].flags.branches, false)
+  assert.equal(detect('git push --follow-tags origin')[0].flags.followTags, true)
+  assert.equal(detect('git push --follow-tags --no-follow-tags origin')[0].flags.followTags, false)
+  assert.equal(detect('git push --force-with-lease --no-force-with-lease origin')[0].flags.force, false)
+  assert.equal(detect('git push --force --no-force origin')[0].flags.force, false)
 })
 
 test('detects push inside compound commands and keeps only one operation', () => {
@@ -102,6 +115,16 @@ test('marks commits that follow an index mutation in the same command', () => {
 
   const otherRepo = detect('git -C repo add .; git -C repo commit -m x')[0]
   assert.equal(otherRepo.mutation.indexMutated, true)
+
+  const magic = detect('git add :/; git commit -m x')[0]
+  assert.equal(magic.mutation.indexMutated, true)
+  assert.equal(magic.mutation.mayAddUntracked, true)
+  assert.equal(magic.mutation.addScopeAll, true)
+  assert.deepEqual(magic.mutation.addPaths, [])
+  const globMagic = detect('git add ":(glob)**/*.ts"; git commit -m x')[0]
+  assert.equal(globMagic.mutation.addScopeAll, true)
+  const fromFile = detect('git add --pathspec-from-file list.txt src/a.ts; git commit -m x')[0]
+  assert.equal(fromFile.mutation.addScopeAll, true)
 })
 
 test('flags commits whose content an earlier command in the same call may create', () => {
@@ -360,4 +383,67 @@ test('rc.5: a simple cd && git chain is resolved instead of rejected', () => {
   const ambiguous = detectOperations({ tool: 'bash', args: { command: `${PGCD} /repoB && false; ${PGCMD('-m x')}` }, sessionCwd: SESSION_CWD, platform: 'linux' })[0]
   assert.equal(ambiguous.cwdUnresolved, true)
   assert.equal(ambiguous.cwdUnresolvedReason, 'shell-control-flow')
+})
+
+test('parses command-position prefix options instead of dropping the wrapped git command', () => {
+  const linux = command => detectOperations({ tool: 'bash', args: { command }, sessionCwd: '/work', platform: 'linux' })
+  for (const command of [
+    'sudo -u root git commit -m x',
+    'sudo -uroot git commit -m x',
+    'sudo --user=root git commit -m x',
+    'time -p git commit -m x',
+    'env -i git commit -m x',
+    'env -u FOO git push origin main',
+    'nice -n 5 git commit -m x',
+    'nice -5 git commit -m x',
+    'timeout 10 git commit -m x',
+    'timeout -s KILL 10s git push origin main',
+    'command -- git commit -m x',
+    'exec -a git git commit -m x',
+  ]) {
+    assert.equal(linux(command).length, 1, command)
+    assert.ok(['commit', 'push'].includes(linux(command)[0].kind), command)
+  }
+})
+
+test('inspects command substitutions, eval, xargs and find -exec', () => {
+  const linux = command => detectOperations({ tool: 'bash', args: { command }, sessionCwd: '/work', platform: 'linux' })
+  for (const command of [
+    'echo $(git commit -m x)',
+    'echo "$(git commit -m x)"',
+    'echo `git commit -m x`',
+    'eval \'git commit -m x\'',
+    'if true; then eval "git push origin main"; fi',
+    'echo ok | xargs -n 1 git commit -m x',
+    'xargs -I {} git commit -m x',
+    'find . -exec git push origin main \\;',
+    'find . -name "*.ts" -execdir git commit -m x {} +',
+  ]) {
+    assert.equal(linux(command).length, 1, command)
+  }
+  assert.deepEqual(linux('echo "git push"'), [])
+  assert.deepEqual(linux("echo '$(git commit -m x)'"), [])
+  assert.deepEqual(linux('echo $(echo "git push")'), [])
+  assert.deepEqual(linux('find . -exec echo "git push" \\;'), [])
+})
+
+test('deduplicates a substitution observed at both command positions', () => {
+  const ops = detectOperations({ tool: 'bash', args: { command: '$(git commit -m x)' }, sessionCwd: '/work', platform: 'linux' })
+  assert.equal(ops.length, 1)
+  assert.equal(ops[0].kind, 'commit')
+})
+
+test('expands inline git -c aliases and fails closed for shell aliases', () => {
+  const commit = detect('git -c alias.c=commit c -m x')[0]
+  assert.equal(commit.kind, 'commit')
+  assert.equal(commit.cwdUnresolved, false)
+  const push = detect('git -c alias.p=push p origin main')[0]
+  assert.equal(push.kind, 'push')
+  assert.deepEqual(push.positional, ['origin', 'main'])
+  const shellAlias = detect("git -c alias.c='!git commit -m x' c")[0]
+  assert.equal(shellAlias.kind, 'commit')
+  assert.equal(shellAlias.cwdUnresolved, true)
+  assert.equal(shellAlias.cwdUnresolvedReason, 'shell-expansion')
+  const nonGit = detect('git -c alias.s=status s')[0]
+  assert.equal(nonGit, undefined)
 })

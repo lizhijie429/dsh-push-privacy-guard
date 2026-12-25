@@ -24,7 +24,7 @@ Core capabilities:
 - **General Settings-aligned controls**: labels stay left-aligned while text inputs, checkboxes and content-sized selects share a right edge; multiline textareas (disabled rules, custom-rule JSON, extra ignored globs) use the same full-width stacked layout as the Task Notifier and Root Temp Guard pages, with the label above, the textarea spanning the row and validation messages below; selects use the shared DSH Menu primitive, so their rounded popup, selected check, hover treatment and keyboard navigation match General Settings; section cards use the same 0.5px settings-card stroke, fill, 20px radius and 16px padding, with 0.5px solid row separators.
 - **Fail closed**: once a commit/push is recognised, scan errors, timeouts, failed git queries and unavailable approval all block the command; an unlocatable repository, a persistent shell whose cwd cannot be proven (unknown tracked state, unresolved variables, conditional/scripted relocations or `terminal_send`), and a call on a remote execution host (`exec.host`) are denied by default, and a failed initialization installs a minimal fallback that denies commit/push (unless `enabled:false` is explicit).
 - **Approval-policy aware**: reads the session approval policy (`approval.overrideOf(session)` → deployment default `approval.config.policy` → `ask`). Under `never`, DSH rejects every ask before any answerer sees it; the plugin never treats that as “the user declined”: the first-push full-scan question is not persisted (the repository is asked again later) and only this push's diff is scanned, while denial text (English, model-facing) and `privacy_guard` tool failures (Chinese) explain that approval is disabled.
-- **Native DSH configuration**: exports a Cordis `Config` (Schemastery); all 25 fields are `.volatile()` and apply live, and the settings page exposes all 25 (including advanced rule/path/limit fields; `extraRules` uses a JSON textarea and list fields accept newline/comma-separated values). All fields are deliberately loose `Schema.any().default(...)`, so a typo or wrong type can never make the Loader refuse to mount the plugin (which would leave the profile with no privacy guard at all); value validation and fallback live in `lib/config.mjs`, which falls back to the documented default and logs `config.warning`. Zero runtime dependencies (Node `node:*` built-ins only; Schemastery is vendored under the MIT license).
+- **Native DSH configuration**: exports a Cordis `Config` (Schemastery); all 26 fields are `.volatile()` and apply live, and the settings page exposes all 26 (including advanced rule/path/limit fields; `extraRules` uses a JSON textarea and list fields accept newline/comma-separated values). All fields are deliberately loose `Schema.any().default(...)`, so a typo or wrong type can never make the Loader refuse to mount the plugin (which would leave the profile with no privacy guard at all); value validation and fallback live in `lib/config.mjs`, which falls back to the documented default and logs `config.warning`. Zero runtime dependencies (Node `node:*` built-ins only; Schemastery is vendored under the MIT license).
 
 How it works:
 
@@ -97,7 +97,7 @@ Pin a version with `dsh-push-privacy-guard@<version>`. Then enable the `Push Pri
 
 ### Verify the install
 
-The Plugins page should list `Push Privacy Guard`; after a restart, **Settings → Privacy check** opens the settings section. `plugin.mounted` and `settings-web.registered` in the log mean the Host loaded it. The default log lives in the user-level state directory: `~/.dsh/push-privacy-guard/push-privacy-guard.log` (`$DSH_HOME` moves the root).
+The Plugins page should list `Push Privacy Guard`. Open the plugin page from the plugin row (**Push Privacy Guard ›**); the DSH Settings dialog entry is opt-in through `showInSettings` (default `false`). `plugin.mounted` and `settings-web.registered` in the log mean the Host loaded it. The default log lives in the user-level state directory: `~/.dsh/push-privacy-guard/push-privacy-guard.log` (`$DSH_HOME` moves the root).
 
 ### Migrating from the old install methods (read this if an update fails)
 
@@ -147,7 +147,7 @@ Compatibility notes:
 - **Schemastery**: the vendored copy matches the host version (schemastery `3.20.1` / cosmokit `1.10.1`, implementing `~standard`), so 0.3.0's `Config.listConfigs` projects the schema into a complete form (`status: "schema"`, no `limitations`); volatile fields keep using `loader/volatile-update` for live edits.
 - **Persistent shells**: in 0.3.0-rc.5 `bash` / `pwsh` keep one PTY per Agent. Because rc.5 lets users customise `definition.description`, the guard recognises a persistent tool from either the legacy "persistent" description or the stable schema shape (only a `command` property). It tracks cwd across calls through `tools/post-execute` (Set-Location / cd / Push-Location / Pop-Location, bash subshell scoping, comments, pipelines, conditionals, resets) and keeps Git environment poisoning (`GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`, `GIT_COMMON_DIR`) fail-closed across later calls. It resolves an explicit absolute `git -C` / Set-Location even without prior state, recurses into clustered POSIX flags (`bash -lc`), PowerShell `-EncodedCommand` and `Invoke-Expression`, and treats grouping/control-flow/dynamic relocations as unresolved. `terminal_send` and the legacy `bash_persistent` / `pwsh_persistent` aliases stay denied under `persistentShellCommits: deny`.
 - **Execution hosts**: a non-empty `ToolExecution.host` means the call runs on another machine; the guard denies recognised commit/push calls (log `deny reason=remote-host`) instead of scanning the wrong repository.
-- **Loose-schema projection**: all 25 fields are `Schema.any().default(...)` and keep `.volatile()`; `Config.listConfigs` therefore projects them as `any` (the settings page is the plugin's own React section and does not depend on that projection). Rule and logger updates are applied to the running guard through the live mutable rule set and a forwarding logger.
+- **Loose-schema projection**: all 26 fields are `Schema.any().default(...)` and keep `.volatile()`; `Config.listConfigs` therefore projects them as `any` (the settings page is the plugin's own React section and does not depend on that projection). Rule and logger updates are applied to the running guard through the live mutable rule set and a forwarding logger.
 
 ## Blocking & approval scenarios
 
@@ -206,6 +206,7 @@ Identity = `sha256(rule id + matched value)` truncated to 16 hex chars: the same
 | Field | Default | Description |
 | --- | --- | --- |
 | `enabled` | `true` | Master switch |
+| `showInSettings` | `false` | Show the plugin in the DSH Settings dialog navigation; off by default, the plugin page remains reachable from the Plugins page row |
 | `interceptCommit` | `true` | Check `git commit` |
 | `interceptPush` | `true` | Check `git push` / `gh repo sync` |
 | `fullScanOnFirstPush` | `ask` | `ask` / `always` / `never` |
@@ -253,6 +254,11 @@ Identity = `sha256(rule id + matched value)` truncated to 16 hex chars: the same
 
 The conversation-facing `privacy_guard` tool supports `pending` / `list` / `status` / `allow` / `revoke`, with `scope: session|project|global` and `target: <id-prefix|last>`. `allow/revoke` only accept findings from the most recent `pending` set, and every write triggers a fresh DSH approval; when approval is unavailable or rejected the tool fails closed, so a model cannot silently widen its own permissions.
 
+## Settings entry
+
+- **Plugin page (always available)**: open **Plugins** → the installed bundle → click **Push Privacy Guard ›** under its components. The page registers `plugins.row.config` at all times.
+- **DSH Settings dialog entry** (`showInSettings`, default `false`): tick **Show entry in DSH Settings dialog** on the plugin page and save to add **Push Privacy Guard** to the Settings dialog navigation; clear it and save to remove the entry. The change applies immediately.
+
 ## Notification channels (approval & management surfaces)
 
 The plugin talks to the user through these surfaces; all of them show masked values/hashes only:
@@ -260,12 +266,12 @@ The plugin talks to the user through these surfaces; all of them show masked val
 1. **DSH approval panel** (primary): guard and the `privacy_guard` tool call `ctx.approval.request()`. The panel shows rule/masked/file/identity (or the guard's finding list); approve/reject/cancel decides whether the command runs. Policy `never` always fails closed.
 2. **`/privacy-guard` command**: user-only surface for inspecting `pending`, allowing/revoking, clearing, scanning and repository resets; it never becomes a model message.
 3. **`privacy_guard` tool**: lets the assistant perform allow/revoke from the conversation; writes require a second approval, which suits requests such as “allow the latest finding for this project”.
-4. **Graphical Settings section**: DSH client (Web GUI or desktop client) **Settings → Privacy Guard**. It is a React component registered in `settings.section` (no iframe) that shows runtime status, live-editable plugin configuration (per-field validation, an unsaved-changes indicator, Discard changes and Reset to defaults), recent blocked findings with one-click allow-to-global/project, and global/project whitelist tables (remove/clear). The project area takes a repository path and manages its project file. Being part of the host UI, it follows DSH's light/dark theme and interface language.
+4. **Graphical settings page**: DSH client (Web GUI or desktop client), reachable from the plugin row and, when `showInSettings` is on, from **Settings → Push Privacy Guard**. It is a React component (`plugins.row.config`, plus `settings.section` when opted in; no iframe) that shows runtime status, live-editable plugin configuration (per-field validation, an unsaved-changes indicator, Discard changes and Reset to defaults), recent blocked findings with one-click allow-to-global/project, and global/project whitelist tables (remove/clear). The project area takes a repository path and manages its project file. Being part of the host UI, it follows DSH's light/dark theme and interface language.
 5. **Manual file editing**: `~/.dsh/push-privacy-guard/whitelist.json` and project whitelist files may be edited by hand (masked/identity entries only) and apply immediately; project paths must stay inside the repository root.
 
 The settings API first passes the host's connection authentication (on 0.3.0+ the WebServer admits the request and passes its `Peer`; on 0.2.x the handler calls `connection.admit()`, doing the Host/Origin fence plus the signed browser/API cookie check): unauthenticated requests get 401. The page is a same-origin React component and sends the custom `x-privacy-guard: 1` header with every request, which a cross-site form or navigation cannot forge; mutations additionally check `Origin`. The route is registered only when the Host `webServer` binds loopback, and the API never returns plaintext.
 
-Configuration saves go through the DSH `configEditor` into the profile and apply live. The settings page exposes all 25 fields, including `disableRules`, `extraRules` (JSON textarea), `ignorePaths`, all path fields and all scan limits; rule and logger changes update the running guard without a remount:
+Configuration saves go through the DSH `configEditor` into the profile and apply live. The settings page exposes all 26 fields, including `disableRules`, `extraRules` (JSON textarea), `ignorePaths`, all path fields and all scan limits; rule and logger changes update the running guard without a remount:
 
 - **Revision check**: a save carries the field snapshot the page rendered (`base`). If any live field differs from `base` — another window, another process, or a hand-edited `cordis.patch.yml` — the API answers `409 {ok:false, error:'conflict', fields, values}` without writing. The page then re-reads the state, keeps the user's draft, and says “the configuration changed elsewhere; the page was refreshed — review it and confirm again”.
 - **Reset to defaults**: the Reset to defaults button (with a confirm) calls `reset-config`, which runs `configEditor.edit(entry, (current, inherited) => ({ ...inherited }))`. `dsh-config-editor` deletes this profile's `config` override when the returned value is deep-equal to the inherited layer (see `replaceConfig`), so the effect is “inherit again”, not “write a copy of the defaults”.
@@ -310,6 +316,14 @@ git add market && git commit -m "chore: refresh market index"
 The reverse order is unsafe: the script refuses to advertise a `package.json` version the registry does not serve (unless `MARKET_INDEX_ALLOW_UNPUBLISHED=1` is set). `market/icon.svg` is copied by the same script; commit it too.
 
 ## Changelog
+
+### 0.6.10
+
+- **Opt-in DSH Settings dialog entry**: adds `showInSettings` (default `false`; the plugin-page entry always remains); the settings page now exposes all 26 fields.
+- **Push-argument bypasses closed**: last-one-wins negated switches (`--no-dry-run`, `--no-delete`, `--no-force-with-lease`, ...), `--branches`, `--follow-tags`/`push.followTags`, and command-position prefix options (`sudo`, `time`, `env`, `nice`, `timeout`, ...).
+- **Expanded command inspection**: recursively inspects `$()`, backticks, `eval`, `xargs` and `find -exec/-execdir`; expands inline `git -c alias.x=...` aliases and fails closed on shell aliases (`!`) as `shell-expansion`.
+- **Complete push and commit scanning**: covers every branch, commits reachable only through a tag, merge-commit conflict-resolution content, `git add :/`, pathspec magic and `--pathspec-from-file`; fixes added lines beginning with `+++ ` being misread as patch headers and padded sizes from `git ls-tree --long`.
+- **Persistent-shell detection**: prefers the command-only parameter schema over the user-configurable description. Full suite: 264 tests pass, including new real-Git regressions.
 
 ### 0.6.9
 

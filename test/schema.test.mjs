@@ -8,6 +8,7 @@ const PLUGIN_DIR = 'C:/Users/tester/.dsh/plugins/dsh-push-privacy-guard'
 /** Loader-side fields the plugin keeps live through `.volatile()`. */
 const VOLATILE_FIELDS = [
   'enabled',
+  'showInSettings',
   'interceptCommit',
   'interceptPush',
   'fullScanOnFirstPush',
@@ -43,6 +44,7 @@ test('Config exposes a Schemastery standard schema and validates defaults', () =
   assert.equal(result.issues, undefined)
   const value = key => (result.value[key]?.get ? result.value[key].get() : result.value[key])
   assert.equal(value('enabled'), true)
+  assert.equal(value('showInSettings'), false)
   assert.equal(value('fullScanOnFirstPush'), 'ask')
   assert.equal(value('persistentShellCommits'), 'deny')
 })
@@ -85,7 +87,7 @@ test('the schema projection still marks exactly the live fields volatile', () =>
   const root = projection.refs[projection.uid]
   const isVolatile = key => projection.refs[root.dict[key]]?.meta?.volatile === true
   const fields = Object.keys(root.dict)
-  assert.equal(fields.length, 25)
+  assert.equal(fields.length, 26)
   assert.deepEqual(fields.filter(isVolatile), VOLATILE_FIELDS)
   assert.deepEqual(fields.filter(key => !isVolatile(key)), PLAIN_FIELDS)
   for (const key of [...VOLATILE_FIELDS, ...PLAIN_FIELDS]) {

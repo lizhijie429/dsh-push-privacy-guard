@@ -152,7 +152,7 @@ function satisfiesRange(range, version) {
 test('engines.dsh pins the verified DSH 0.3 line and refuses unverified 0.4 releases', () => {
   const manifest = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
   const range = manifest.engines.dsh
-  assert.equal(range, '^0.3.0-rc.5', '0.6.9 pins the verified rc.5 baseline of the 0.3 line')
+  assert.equal(range, '^0.3.0-rc.5', '0.6.10 pins the verified rc.5 baseline of the 0.3 line')
   assert.equal(manifest.engines.node, '>=24.9')
   // DSH evaluates this range with semver's `includePrerelease`, so a prerelease
   // inside the range is a genuinely supported version.

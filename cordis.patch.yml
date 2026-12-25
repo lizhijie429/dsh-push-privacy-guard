@@ -6,5 +6,8 @@
       name: dsh-push-privacy-guard
       config:
         enabled: true
+        # Show this plugin in the DSH Settings dialog navigation. Off by default;
+        # the plugin page stays reachable from the Plugins page row.
+        showInSettings: false
         fullScanOnFirstPush: ask
         whitelistOnApprove: true
