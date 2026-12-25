@@ -324,22 +324,23 @@ test('buildStatus does not require a repository and reports config warnings', as
   assert.equal(status.config.approvalScope, 'global')
 })
 
-test('the package ships display metadata with resolvable detail documents', async () => {
+test('the package ships display metadata and falls back to its packaged README', async () => {
   const root = new URL('../', import.meta.url)
   const manifest = JSON.parse(fs.readFileSync(new URL('package.json', root), 'utf8'))
-  assert.ok(manifest.files.includes('docs'), 'docs must be packaged')
+  assert.ok(manifest.files.includes('README.md'), 'README.md must be packaged for the plugin detail fallback')
   for (const name of ['en', 'zh']) {
     const locale = JSON.parse(fs.readFileSync(new URL(`locale/${name}.json`, root), 'utf8'))
     assert.equal(typeof locale.meta.title, 'string')
     assert.equal(typeof locale.meta.description, 'string')
-    const detail = locale.meta.detail
-    assert.match(detail, /^docs\/[A-Za-z0-9._-]+\.md$/, `${name} meta.detail must be a packaged markdown path`)
-    const markdown = fs.readFileSync(new URL(detail, root), 'utf8')
-    const images = markdown.split(/\r?\n/).filter(line => line.trim() !== '')
-    assert.equal(images.length, 1, `${detail} must contain exactly one image line`)
-    assert.match(images[0], /^!\[[^\]]+\]\([A-Za-z0-9._-]+\.svg\)$/)
-    const image = new URL(images[0].slice(images[0].lastIndexOf('(') + 1, -1), new URL(detail, root))
-    assert.ok(fs.existsSync(image), `${image.pathname} must exist`)
+    assert.equal(locale.meta.detail, undefined, `${name} must omit meta.detail so DSH renders README.md`)
+  }
+  const readme = fs.readFileSync(new URL('README.md', root), 'utf8')
+  for (const [title, repo] of [
+    ['DSH 任务通知', 'dsh-task-notifier'],
+    ['临时文件', 'dsh-root-temp-guard'],
+    ['运行时门禁', 'dsh-plugin-runtime-gate'],
+  ]) {
+    assert.ok(readme.includes(`- [${title}](https://github.com/lizhijie429/${repo})`), `README.md must link ${title}`)
   }
 })
 

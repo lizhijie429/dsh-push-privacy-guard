@@ -110,6 +110,12 @@ dsh plugin --profile web add dsh-push-privacy-guard
 - 远程执行主机（`exec.host`）上的 commit/push 一律拒绝。
 - 规则库之外的泄露形式仍可能漏检；建议同时启用 Git 平台 secret scanning。
 
+## 0.6.12 修复
+
+- 插件详情页统一改为读取包内 `README.md`：移除 locale 中的 `meta.detail`，不再只展示 `docs/DETAIL*.md` 的单张预览图。
+- README 末尾新增「其他插件」标题链接，可直接跳转到 DSH 任务通知、临时文件与运行时门禁的 GitHub 仓库。
+- 完整测试 265 项全部通过。
+
 ## 0.6.11 修复
 
 - 设置页字段说明统一改为标签后的 ⓘ 小图标，仅在鼠标悬停、键盘聚焦或按下时以视口夹取的浮层展示（如「在 DSH 设置弹窗中显示入口」的说明），不再在控件下方常驻说明行；控件说明与错误由 `aria-describedby` 关联。其余字段与默认值不变。
@@ -144,3 +150,9 @@ dsh plugin --profile web add dsh-push-privacy-guard
 ## License
 
 MIT
+
+## 其他插件
+
+- [DSH 任务通知](https://github.com/lizhijie429/dsh-task-notifier)
+- [临时文件](https://github.com/lizhijie429/dsh-root-temp-guard)
+- [运行时门禁](https://github.com/lizhijie429/dsh-plugin-runtime-gate)

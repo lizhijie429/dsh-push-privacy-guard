@@ -317,6 +317,12 @@ The reverse order is unsafe: the script refuses to advertise a `package.json` ve
 
 ## Changelog
 
+### 0.6.12
+
+- **Plugin details now render the packaged README**: removed `meta.detail` from both locale files so DSH falls back to `README.md` instead of rendering the image-only `docs/DETAIL*.md` preview.
+- **Sibling plugin links**: the end of `README.md` / `README.en.md` now links the other DSH plugins by title to their GitHub repositories.
+- Full test suite: 265 tests pass.
+
 ### 0.6.11
 
 - **Field hints use label tooltips**: explanations on the settings page (such as the `showInSettings` entry hint) now appear in a viewport-clamped bubble opened from a focusable ⓘ button after the label on hover, focus or press, instead of a persistent line under the control; `aria-describedby` links controls to the hint and any error. No field defaults changed.
@@ -401,3 +407,9 @@ The plugin is listed on, or installable from, these community indexes:
 MIT, see [LICENSE](LICENSE).
 
 `vendor/schemastery` and `vendor/cosmokit` are embedded from the DeepSeek Harness runtime's `@deepseek-ai/schemastery` / `@deepseek-ai/cosmokit` (MIT, license files kept alongside) so an externally mounted plugin (absolute path) can still declare a native DSH `Config` schema.
+
+## Other plugins
+
+- [DSH Task Notifier](https://github.com/lizhijie429/dsh-task-notifier)
+- [Temp file](https://github.com/lizhijie429/dsh-root-temp-guard)
+- [Runtime Gate](https://github.com/lizhijie429/dsh-plugin-runtime-gate)
