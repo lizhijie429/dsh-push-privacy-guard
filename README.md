@@ -49,7 +49,7 @@ Web / headless / 自建 profile：
 dsh plugin --profile web add dsh-push-privacy-guard
 ```
 
-安装后，在 **插件** 页找到已安装的插件包，点击「包含的组件」中的 **推送隐私检查 ›** 打开插件设置页。DSH 设置弹窗入口默认关闭（`showInSettings: false`）；如需在 **设置 → 推送隐私检查** 中出现入口，请在插件设置页勾选「在 DSH 设置弹窗中显示入口」并保存。日志默认位于 `~/.dsh/push-privacy-guard/push-privacy-guard.log`。
+安装后，在 **插件** 页找到已安装的插件包，打开插件包详情并切换到 **设置** 标签页即可打开插件设置页。DSH 设置弹窗入口默认关闭（`showInSettings: false`）；如需在 **设置 → 推送隐私检查** 中出现入口，请在插件设置页勾选「在 DSH 设置弹窗中显示入口」并保存。日志默认位于 `~/.dsh/push-privacy-guard/push-privacy-guard.log`。
 
 > 请从 npm 安装，不要把插件目录用绝对路径插入 profile patch。旧版按绝对路径安装时，先删除残留的 `- insert:` 条目，再重新安装。
 
@@ -72,7 +72,7 @@ dsh plugin --profile web add dsh-push-privacy-guard
 
 ## 设置入口
 
-插件设置页始终可以从 **插件** 页打开：进入已安装的插件包，在「包含的组件」中点击 **推送隐私检查 ›**。
+插件设置页始终可以从 **插件** 页打开：进入已安装的插件包详情，切换到 **设置** 标签页即可看到完整设置页；「包含的组件」行不再提供独立的设置页入口。
 
 **DSH 设置弹窗入口**（`showInSettings`，默认 `false`）：在插件设置页勾选「在 DSH 设置弹窗中显示入口」并保存后，**设置** 弹窗左侧导航会显示「推送隐私检查」；取消勾选并保存即可移除。修改保存后即时生效。
 
@@ -81,7 +81,7 @@ dsh plugin --profile web add dsh-push-privacy-guard
 | 字段 | 默认值 | 说明 |
 | --- | --- | --- |
 | `enabled` | `true` | 总开关 |
-| `showInSettings` | `false` | 是否在 DSH 设置弹窗左侧导航显示入口；默认关闭，开启后仍保留插件页入口 |
+| `showInSettings` | `false` | 是否在 DSH 设置弹窗左侧导航显示入口；默认关闭，开启后仍保留插件包详情「设置」标签页中的设置页 |
 | `interceptCommit` | `true` | 检查 `git commit` |
 | `interceptPush` | `true` | 检查 `git push` / `gh repo sync` |
 | `fullScanOnFirstPush` | `ask` | 首次推送全仓扫描：`ask` / `always` / `never` |
@@ -114,6 +114,12 @@ dsh plugin --profile web add dsh-push-privacy-guard
 - DSH 0.3 的 `bash` / `pwsh` 是持久会话：守卫按 rc.5 的“仅 `command` 参数”工具形状（或旧版 description 中的 `persistent`）识别，跨调用跟踪 Set-Location / cd 与环境变量污染；对显式绝对路径或可解析的已跟踪 cwd 正常扫描，括号子 shell、管线/条件/控制块、动态变量调用以及 `GIT_DIR` / `GIT_WORK_TREE` 环境覆盖等无法证明位置的情况默认拒绝，可设 `unresolvedRepo` / `persistentShellCommits` 为 `allow` 尽力扫描。
 - 远程执行主机（`exec.host`）上的 commit/push 一律拒绝。
 - 规则库之外的泄露形式仍可能漏检；建议同时启用 Git 平台 secret scanning。用户 `extraRules` 的匹配在带超时的独立 worker 中执行，超时或失败会使扫描失败关闭；结构限制仍是启发式，不构成任意正则一定在线性时间内完成的证明。
+
+## 0.8.0（2026-12-27）
+
+- 设置页入口从插件包详情的组件行（`plugins.row.config`）迁入包详情 **设置** 标签页（`plugins.bundle.config`，key 为包名 `dsh-push-privacy-guard`）；组件直接复用现有设置页并隐藏重复的页头，避免与包详情 hero 重复。`showInSettings` 控制的 **设置** 弹窗入口（`settings.section`，order 80）与图标仍按 API 状态动态注册/移除；白名单、保存、冲突提示、撤销与校验逻辑以及 `/privacy-guard/api` 均未改变。
+- 精简插件简介与设置页说明：用更短、更日常的语言说明检查范围、确认流程和设置入口。
+- 完整测试 314 项通过。
 
 ## 0.7.0（2026-12-27）
 

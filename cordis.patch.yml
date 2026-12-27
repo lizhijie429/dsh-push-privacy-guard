@@ -7,7 +7,7 @@
       config:
         enabled: true
         # Show this plugin in the DSH Settings dialog navigation. Off by default;
-        # the plugin page stays reachable from the Plugins page row.
+        # the settings page stays reachable from the package details Settings tab.
         showInSettings: false
         fullScanOnFirstPush: ask
         whitelistOnApprove: true

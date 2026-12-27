@@ -20,7 +20,7 @@ Core capabilities:
 - **Pre-push check**: computes, read-only, what a push would upload (`git -C`, all refspecs, effective `pushRemote` / `remote.pushDefault` / `push.default`, direct URL or path targets, `--force`, branches, tags, `--mirror`, `--delete`, `gh repo sync`), scans commit by commit, tag messages, non-commit tag objects and mirror-only refs.
 - **First-push full scan**: asks once whether to scan all tracked files in `HEAD`; content ignored by `.gitignore` is naturally excluded.
 - **Three whitelist scopes**: global `~/.dsh/push-privacy-guard/whitelist.json`, repository project whitelist `.dsh/privacy-guard-whitelist.json` (project overrides global; `allowed:false` revokes), and in-memory session-only approvals. The whitelist stores masked values and identity hashes only, never plaintext.
-- **Four management surfaces**: DSH approval panel, `/privacy-guard` slash command, conversation-facing `privacy_guard` tool, and the graphical Settings section in the Web/desktop client (a React component that follows DSH's light/dark theme and UI language).
+- **Four management surfaces**: DSH approval panel, `/privacy-guard` slash command, conversation-facing `privacy_guard` tool, and the graphical settings page in the package details **Settings** tab in the Web/desktop client (a React component that follows DSH's light/dark theme and UI language).
 - **General Settings-aligned controls**: labels stay left-aligned while text inputs, checkboxes and content-sized selects share a right edge; multiline textareas (disabled rules, custom-rule JSON, extra ignored globs) use the same full-width stacked layout as the Task Notifier and Root Temp Guard pages, with the label above, the textarea spanning the row and validation messages below; selects use the shared DSH Menu primitive, so their rounded popup, selected check, hover treatment and keyboard navigation match General Settings; section cards use the same 0.5px settings-card stroke, fill, 20px radius and 16px padding, with 0.5px solid row separators. Fields with an explanation show a focusable ⓘ button after the label, revealed only on hover, focus or press in a fixed viewport-clamped bubble (for example the `showInSettings` entry hint) instead of a persistent line under the control; the same text remains linked through `aria-describedby`.
 - **Fail closed**: once a commit/push is recognised, scan errors, timeouts, cancelled calls, command-detection failures, unresolved push targets/refspecs, failed git queries and unavailable approval all block the command; an unlocatable repository, a persistent shell whose cwd cannot be proven, and a call on a remote execution host (`exec.host`) are denied by default, and a failed initialization installs a minimal fallback. Turning the guard off invalidates any tracked persistent-shell cwd before it can be reused.
 - **Approval-policy aware**: reads the session approval policy (`approval.overrideOf(session)` → deployment default `approval.config.policy` → `ask`). Under `never`, DSH rejects every ask before any answerer sees it; the plugin never treats that as “the user declined”: the first-push full-scan question is not persisted (the repository is asked again later), only this push's commits are scanned, and a model-visible post-execute notice explains that the full-repository scan was skipped. If the first-push question cannot be answered (`unavailable`, `cancelled`, or an approval error), the command fails closed instead of silently degrading.
@@ -98,7 +98,7 @@ Pin a version with `dsh-push-privacy-guard@<version>`. Then enable the `Push Pri
 
 ### Verify the install
 
-The Plugins page should list `Push Privacy Guard`. Open the plugin page from the plugin row (**Push Privacy Guard ›**); the DSH Settings dialog entry is opt-in through `showInSettings` (default `false`). `plugin.mounted` and `settings-web.registered` in the log mean the Host loaded it. The default log lives in the user-level state directory: `~/.dsh/push-privacy-guard/push-privacy-guard.log` (`$DSH_HOME` moves the root).
+The Plugins page should list `Push Privacy Guard`. Open the installed bundle details and switch to the **Settings** tab to open the settings page; the DSH Settings dialog entry is opt-in through `showInSettings` (default `false`). `plugin.mounted` and `settings-web.registered` in the log mean the Host loaded it. The default log lives in the user-level state directory: `~/.dsh/push-privacy-guard/push-privacy-guard.log` (`$DSH_HOME` moves the root).
 
 ### Migrating from the old install methods (read this if an update fails)
 
@@ -208,7 +208,7 @@ Identity = `sha256(rule id + matched value)` truncated to 16 hex chars: the same
 | Field | Default | Description |
 | --- | --- | --- |
 | `enabled` | `true` | Master switch |
-| `showInSettings` | `false` | Show the plugin in the DSH Settings dialog navigation; off by default, the plugin page remains reachable from the Plugins page row |
+| `showInSettings` | `false` | Show the plugin in the DSH Settings dialog navigation; off by default, the settings page remains reachable from the package details **Settings** tab |
 | `interceptCommit` | `true` | Check `git commit` |
 | `interceptPush` | `true` | Check `git push` / `gh repo sync` |
 | `fullScanOnFirstPush` | `ask` | `ask` / `always` / `never` |
@@ -258,8 +258,8 @@ The conversation-facing `privacy_guard` tool supports `pending` / `list` / `stat
 
 ## Settings entry
 
-- **Plugin page (always available)**: open **Plugins** → the installed bundle → click **Push Privacy Guard ›** under its components. The page registers `plugins.row.config` at all times.
-- **DSH Settings dialog entry** (`showInSettings`, default `false`): tick **Show entry in DSH Settings dialog** on the plugin page and save to add **Push Privacy Guard** to the Settings dialog navigation; clear it and save to remove the entry. The change applies immediately.
+- **Package details Settings tab (always available)**: open **Plugins** → the installed bundle → **Settings**. The page registers `plugins.bundle.config` with key `dsh-push-privacy-guard`; the former component-row page (`plugins.row.config`) is no longer registered.
+- **DSH Settings dialog entry** (`showInSettings`, default `false`): tick **Show entry in DSH Settings dialog** on the settings page and save to add **Push Privacy Guard** to the Settings dialog navigation; clear it and save to remove the entry. The change applies immediately.
 
 ## Notification channels (approval & management surfaces)
 
@@ -268,7 +268,7 @@ The plugin talks to the user through these surfaces; all of them show masked val
 1. **DSH approval panel** (primary): guard and the `privacy_guard` tool call `ctx.approval.request()`. The panel shows rule/masked/file/identity (or the guard's finding list); approve/reject/cancel decides whether the command runs. Policy `never` always fails closed.
 2. **`/privacy-guard` command**: user-only surface for inspecting `pending`, allowing/revoking, clearing, scanning and repository resets; it never becomes a model message.
 3. **`privacy_guard` tool**: lets the assistant perform allow/revoke from the conversation; writes require a second approval, which suits requests such as “allow the latest finding for this project”.
-4. **Graphical settings page**: DSH client (Web GUI or desktop client), reachable from the plugin row and, when `showInSettings` is on, from **Settings → Push Privacy Guard**. It is a React component (`plugins.row.config`, plus `settings.section` when opted in; no iframe) that shows runtime status, live-editable plugin configuration (per-field validation, an unsaved-changes indicator, Discard changes and Reset to defaults), recent blocked findings with one-click allow-to-global/project, and global/project whitelist tables (remove/clear). The project area takes a repository path and manages its project file. Being part of the host UI, it follows DSH's light/dark theme and interface language.
+4. **Graphical settings page**: DSH client (Web GUI or desktop client), reachable from the package details **Settings** tab and, when `showInSettings` is on, from **Settings → Push Privacy Guard**. It is a React component (`plugins.bundle.config` for the package details, plus `settings.section` when opted in; no iframe) that shows runtime status, live-editable plugin configuration (per-field validation, an unsaved-changes indicator, Discard changes and Reset to defaults), recent blocked findings with one-click allow-to-global/project, and global/project whitelist tables (remove/clear). The project area takes a repository path and manages its project file. Being part of the host UI, it follows DSH's light/dark theme and interface language.
 5. **Manual file editing**: `~/.dsh/push-privacy-guard/whitelist.json` and project whitelist files may be edited by hand (masked/identity entries only) and apply immediately; project paths must stay inside the repository root.
 
 The settings API first passes the host's connection authentication (on 0.3.0+ the WebServer admits the request and passes its `Peer`; on 0.2.x the handler calls `connection.admit()`, doing the Host/Origin fence plus the signed browser/API cookie check): unauthenticated requests get 401. The page is a same-origin React component and sends the custom `x-privacy-guard: 1` header with every request, which a cross-site form or navigation cannot forge; mutations additionally check `Origin`. The route is registered only when the Host `webServer` binds loopback, and the API never returns plaintext.
@@ -318,6 +318,12 @@ git add market && git commit -m "chore: refresh market index"
 The reverse order is unsafe: the script refuses to advertise a `package.json` version the registry does not serve (unless `MARKET_INDEX_ALLOW_UNPUBLISHED=1` is set). `market/icon.svg` is copied by the same script; commit it too.
 
 ## Changelog
+
+### 0.8.0 (2026-12-27)
+
+- Moved the settings page entry from the package details component row (`plugins.row.config`) to the details **Settings** tab via `plugins.bundle.config` with key `dsh-push-privacy-guard`. The tab reuses the existing settings page directly with `showHeader: false` so it does not duplicate the package hero; the opt-in `settings.section` entry (`showInSettings`, order 80) and its icon still register and unregister dynamically from the API state. Whitelist, save, conflict, revoke and validation logic and the `/privacy-guard/api` routes are unchanged.
+- Simplified the plugin description and settings copy with shorter, plain-language sentences about what is checked, approval, and where to find settings.
+- Full test suite: 314 tests pass.
 
 ### 0.7.0 (2026-12-27)
 

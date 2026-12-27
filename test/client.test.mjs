@@ -56,8 +56,9 @@ function mount({ showInSettings = true, publish = true } = {}) {
     },
     slots: {
       inject(name, callback) {
+        const allowed = new Set(['settings.section', 'settings.section.icon', 'plugins.bundle.config'])
         assert.ok(
-          name === 'settings.section' || name === 'settings.section.icon' || name === 'plugins.row.config',
+          allowed.has(name),
           `unexpected slot inject: ${name}`,
         )
         return callback()
@@ -84,18 +85,25 @@ function mount({ showInSettings = true, publish = true } = {}) {
   return { exports, registered, dictionaries }
 }
 
-test('the client registers the plugin row page plus the opted-in settings section and icon', () => {
+test('the client registers the package settings tab plus the opted-in settings section and icon', () => {
   const { exports, registered, dictionaries } = mount()
   assert.deepEqual(exports.inject, ['slots', 'locale'])
   assert.equal(registered.length, 3)
   const entry = registered.find(item => item.options.name === 'settings.section')
   const icon = registered.find(item => item.options.name === 'settings.section.icon')
-  const row = registered.find(item => item.options.name === 'plugins.row.config')
+  const bundle = registered.find(item => item.options.name === 'plugins.bundle.config')
   assert.ok(entry, 'settings.section contribution')
   assert.ok(icon, 'settings.section.icon contribution')
-  assert.ok(row, 'plugins.row.config keeps the plugin page reachable without the Settings entry')
-  assert.equal(row.options.key, 'dsh-push-privacy-guard#push-privacy-guard')
-  assert.equal(row.options.order, 40)
+  assert.ok(bundle, 'plugins.bundle.config keeps the page reachable without the Settings entry')
+  assert.equal(bundle.options.key, 'dsh-push-privacy-guard')
+  assert.equal(bundle.options.locale, 'settings.push-privacy-guard')
+  assert.equal(registered.some(item => item.options.name === 'plugins.row.config'), false)
+  assert.equal(registered.some(item => item.options.name === 'plugins.bundle.settings'), false)
+  assert.equal(registered.some(item => item.options.name === 'plugins.item'), false)
+  assert.doesNotMatch(SOURCE, /plugins\.row\.config/)
+  assert.doesNotMatch(SOURCE, /plugins\.bundle\.settings/)
+  assert.doesNotMatch(SOURCE, /plugins\.item/)
+  assert.doesNotMatch(SOURCE, /RowConfigPage/)
   assert.equal(entry.options.name, 'settings.section')
   assert.equal(entry.options.id, 'push-privacy-guard')
   assert.equal(entry.options.order, 80)
@@ -134,7 +142,7 @@ test('both settings positions use the same plugin title as the Plugins page', ()
 test('the DSH Settings entry is hidden by default and follows showInSettings live', () => {
   const hidden = mount({ publish: false })
   assert.equal(hidden.registered.length, 1)
-  assert.equal(hidden.registered[0].options.name, 'plugins.row.config')
+  assert.equal(hidden.registered[0].options.name, 'plugins.bundle.config')
   assert.equal(hidden.registered.some(entry => entry.options.name === 'settings.section'), false)
   assert.equal(hidden.registered.some(entry => entry.options.name === 'settings.section.icon'), false)
 
@@ -148,14 +156,15 @@ test('the DSH Settings entry is hidden by default and follows showInSettings liv
     fields: [{ key: 'showInSettings', value: false }],
   })
   assert.equal(hidden.registered.some(entry => entry.options.name === 'settings.section'), false)
-  assert.ok(hidden.registered.some(entry => entry.options.name === 'plugins.row.config'))
+  assert.equal(hidden.registered.length, 1)
+  assert.ok(hidden.registered.some(entry => entry.options.name === 'plugins.bundle.config'))
 
   const off = mount({ showInSettings: false })
   assert.equal(off.registered.length, 1)
-  assert.equal(off.registered[0].options.name, 'plugins.row.config')
+  assert.equal(off.registered[0].options.name, 'plugins.bundle.config')
 })
 
-test('the page renders its hero and loading state without a DOM', () => {
+test('the settings section renders its hero and loading state without a DOM', () => {
   const { registered } = mount()
   const component = registered.find(item => item.options.name === 'settings.section').component
   const element = component({ close() {} })
@@ -166,10 +175,31 @@ test('the page renders its hero and loading state without a DOM', () => {
   const rendered = JSON.stringify(tree)
   assert.match(rendered, /pg-page/)
   assert.match(rendered, /pg-title/)
+  assert.equal((rendered.match(/"className":"pg-hero"/g) || []).length, 1)
+  assert.equal((rendered.match(/"className":"pg-title"/g) || []).length, 1)
   assert.match(rendered, /loading/)
   // The stylesheet travels with the page and uses only published theme tokens.
   assert.match(rendered, /--dsw-alias-border-l1/)
   assert.doesNotMatch(rendered, /--dsw-color-/)
+})
+
+test('the package settings tab directly renders SettingsPage without a duplicate hero', () => {
+  const { registered } = mount()
+  const element = registered.find(item => item.options.name === 'plugins.bundle.config').component({
+    close() {},
+    showHeader: true,
+  })
+  let tree = element
+  while (tree !== null && typeof tree === 'object' && typeof tree.type === 'function') {
+    tree = tree.type(tree.props)
+  }
+  assert.equal(tree.type, 'section')
+  const rendered = JSON.stringify(tree)
+  assert.equal((rendered.match(/"className":"pg-page"/g) || []).length, 1)
+  assert.match(rendered, /loading/)
+  assert.equal((rendered.match(/"className":"pg-hero"/g) || []).length, 0)
+  assert.equal((rendered.match(/"className":"pg-title"/g) || []).length, 0)
+  assert.equal((rendered.match(/"className":"pg-subtitle"/g) || []).length, 0)
 })
 
 test('the page renders its ready state with config, pending and allowlist data', () => {
@@ -206,37 +236,45 @@ test('the page renders its ready state with config, pending and allowlist data',
   const t = (key) => {
     if (key === 'field_showInSettings_hint') return 'DSH Settings entry hint.'
     if (key === 'fieldHelp') return '字段说明'
+    if (key.startsWith('field_')) return `label:${key}`
     return key
   }
-  const queued = [data, 'ready', '', draft, {}, '', '', false, null]
-  let index = 0
-  const react = {
-    createElement: (type, props, ...children) => ({ type, props: props ?? {}, children }),
-    useState: () => [queued[index++], () => {}],
-    useEffect: () => {},
-  }
-  const exports = loadClientModule(react)
-  const registered = []
-  exports.apply({
-    locale: { bind: () => t, register: () => () => {} },
-    slots: {
-      inject: (_name, callback) => callback(),
-      register: (options, component) => {
-        registered.push({ options, component })
-        return () => {}
+  function renderEntry(name, extraProps = {}) {
+    const queued = [data, 'ready', '', draft, {}, '', '', false, null]
+    let index = 0
+    const react = {
+      createElement: (type, props, ...children) => ({ type, props: props ?? {}, children }),
+      useState: () => [queued[index++], () => {}],
+      useEffect: () => {},
+    }
+    const exports = loadClientModule(react)
+    const registered = []
+    exports.apply({
+      locale: { bind: () => t, register: () => () => {} },
+      slots: {
+        inject: (_name, callback) => callback(),
+        register: (options, component) => {
+          registered.push({ options, component })
+          return () => {}
+        },
       },
-    },
-    effect: effect => effect(),
-  })
-  exports.__settings.publishSettingsEntryVisibility({ fields: [{ key: 'showInSettings', value: true }] })
-  let element = registered.find(item => item.options.name === 'settings.section').component({ close() {} })
-  while (element !== null && typeof element === 'object' && typeof element.type === 'function') {
-    element = element.type(element.props)
+      effect: effect => effect(),
+    })
+    exports.__settings.publishSettingsEntryVisibility({ fields: [{ key: 'showInSettings', value: true }] })
+    let element = registered.find(item => item.options.name === name).component({ close() {}, ...extraProps })
+    while (element !== null && typeof element === 'object' && typeof element.type === 'function') {
+      element = element.type(element.props)
+    }
+    return JSON.stringify(element)
   }
-  const rendered = JSON.stringify(element)
-  for (const marker of ['pg-grid', 'statusTitle', 'pendingTitle', 'pg-card', 'pg-table', 'v0.5.0', '0123456789abcdef', 'abcdabcdabcdabcd']) {
+
+  const rendered = renderEntry('plugins.bundle.config', { showHeader: true })
+  for (const marker of ['pg-grid', 'statusTitle', 'configTitle', 'saveConfig', 'resetConfig', 'pendingTitle', 'globalTitle', 'projectTitle', 'pg-card', 'pg-table', '0123456789abcdef', 'abcdabcdabcdabcd', 'field_enabled', 'field_showInSettings', 'field_approvalScope', 'field_maxApprovalItems', 'field_projectWhitelistFile', 'field_ignorePaths', 'field_extraRules']) {
     assert.match(rendered, new RegExp(marker.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))
   }
+  assert.equal((rendered.match(/"className":"pg-page"/g) || []).length, 1)
+  assert.equal((rendered.match(/"className":"pg-hero"/g) || []).length, 0)
+  assert.equal((rendered.match(/"className":"pg-title"/g) || []).length, 0)
   // The number control renders the saved value and its bounds.
   assert.match(rendered, /"value":"25"/)
   assert.match(rendered, /"min":1/)
@@ -254,6 +292,16 @@ test('the page renders its ready state with config, pending and allowlist data',
   assert.match(rendered, /"className":"pg-tip","id":"privacy-guard-showInSettings-hint","role":"tooltip"/)
   assert.match(rendered, /DSH Settings entry hint\./)
   assert.equal(rendered.includes('"className":"pg-hint"'), false)
+
+  // The opt-in DSH Settings dialog section still renders the same full form,
+  // with its own hero because the Settings dialog has no package hero above it.
+  const sectionRendered = renderEntry('settings.section')
+  assert.equal((sectionRendered.match(/"className":"pg-page"/g) || []).length, 1)
+  assert.equal((sectionRendered.match(/"className":"pg-hero"/g) || []).length, 1)
+  assert.equal((sectionRendered.match(/"className":"pg-title"/g) || []).length, 1)
+  for (const marker of ['pg-grid', 'configTitle', 'saveConfig', 'field_extraRules', 'v0.5.0']) {
+    assert.match(sectionRendered, new RegExp(marker))
+  }
 })
 
 test('hint bubble placement is clamped to the viewport and flips below its button', () => {

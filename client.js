@@ -1,9 +1,10 @@
 /**
  * Browser half of dsh-push-privacy-guard: one React settings page. The page is
- * always registered under `plugins.row.config` (key
- * `dsh-push-privacy-guard#push-privacy-guard`); the `settings.section` slot and
- * its navigation icon are registered only while `showInSettings` is true
- * (default false), following the value reported by the settings API.
+ * always registered under `plugins.bundle.config` (key `dsh-push-privacy-guard`,
+ * the package name) for the package details "Settings" tab; the
+ * `settings.section` slot and its navigation icon are registered only while
+ * `showInSettings` is true (default false), following the value reported by the
+ * settings API.
  *
  * The page is rendered by the DSH Web client itself — no host-served HTML and
  * no iframe — so it inherits the host theme (`--dsw-alias-*` tokens), light and
@@ -49,9 +50,9 @@ window.__ModuleLoader__.load({
     /** Masked status API served by the host plugin. */
     const API = '/privacy-guard/api'
 
-    /** Loader row id / settings section id and the key suffix of `plugins.row.config`. */
+    /** Settings dialog section id (shared with its settings.section.icon entry). */
     const ROW_ID = 'push-privacy-guard'
-    /** Package name; plugin-manager row key is `<package>#<row id>`. */
+    /** Package name; also the exact `plugins.bundle.config` key. */
     const PACKAGE_NAME = 'dsh-push-privacy-guard'
 
     /** Whether the opt-in DSH Settings dialog entry is currently installed. */
@@ -60,9 +61,9 @@ window.__ModuleLoader__.load({
     let syncSettingsEntry = () => {}
 
     /**
-     * Adopt the `showInSettings` value reported by the status API. The plugin
-     * page calls this after every load/save so the DSH Settings entry follows
-     * the saved value without a page refresh.
+     * Adopt the `showInSettings` value reported by the status API. The package
+     * settings page calls this after every load/save so the DSH Settings entry
+     * follows the saved value without a page refresh.
      * @param {any} payload - `GET /privacy-guard/api` response
      */
     function publishSettingsEntryVisibility(payload) {
@@ -85,12 +86,12 @@ window.__ModuleLoader__.load({
     const GROUPS = ['basic', 'policy', 'project', 'rules', 'limits', 'advanced']
 
     const zh = {
-      // Settings → navigation label and page heading. Both use the plugin's
-      // display name so the two settings surfaces stay consistent with the
-      // plugin card on the Plugins page.
+      // Settings dialog navigation label and page heading. Both use the
+      // plugin's display name so the two settings surfaces stay consistent with
+      // the plugin card on the Plugins page.
       label: '推送隐私检查',
       title: '推送隐私检查',
-      subtitle: 'Push Privacy Guard · 全局 / 项目 / 会话放行与插件配置',
+      subtitle: '管理提交与推送检查、白名单和项目例外。',
       loading: '加载中…',
       loadFailed: '加载失败：',
       retry: '重试',
@@ -135,7 +136,7 @@ window.__ModuleLoader__.load({
       group_advanced: '高级路径',
       field_enabled: '启用插件',
       field_showInSettings: '在 DSH 设置弹窗中显示入口',
-      field_showInSettings_hint: '开启后，DSH 设置弹窗的左侧导航会显示「推送隐私检查」；关闭后仍可从「插件」页点击插件行打开本页面。保存后立即生效。',
+      field_showInSettings_hint: '开启后，也会出现在 DSH 的「设置」中。保存后立即生效。',
       fieldHelp: '字段说明',
       field_interceptCommit: '检查 git commit',
       field_interceptPush: '检查 git push / gh repo sync',
@@ -218,7 +219,7 @@ window.__ModuleLoader__.load({
       // Settings → navigation label and page heading; see the Chinese note.
       label: 'Push Privacy Guard',
       title: 'Push Privacy Guard',
-      subtitle: 'Push Privacy Guard · global, project and session approvals plus plugin configuration',
+      subtitle: 'Manage commit and push checks, allowlists and project exceptions.',
       loading: 'Loading…',
       loadFailed: 'Failed to load: ',
       retry: 'Retry',
@@ -263,7 +264,7 @@ window.__ModuleLoader__.load({
       group_advanced: 'Advanced paths',
       field_enabled: 'Enable plugin',
       field_showInSettings: 'Show entry in DSH Settings dialog',
-      field_showInSettings_hint: 'When on, “Push Privacy Guard” appears in the DSH Settings dialog navigation. When off, open this page from the plugin row on the Plugins page. Applies after saving.',
+      field_showInSettings_hint: 'When on, it also appears in DSH Settings. Applies after saving.',
       fieldHelp: 'Field help',
       field_interceptCommit: 'Check git commit',
       field_interceptPush: 'Check git push / gh repo sync',
@@ -825,12 +826,6 @@ window.__ModuleLoader__.load({
           h('tbody', null, rows),
         ),
       )
-    }
-
-    /** Plugin-manager row page: the Plugins page already shows the row title. */
-    function RowConfigPage(props) {
-      if (props.view !== undefined && props.view !== 'page') return null
-      return h(SettingsPage, { ...props, showHeader: false })
     }
 
     function SettingsPage(props) {
@@ -1565,23 +1560,22 @@ window.__ModuleLoader__.load({
         () => ctx.locale.register(NS, { zh, en }),
         'push-privacy-guard: settings dictionaries',
       )
-      // The plugin-manager row page is always available from the Plugins page.
+      // Package details "Settings" tab: always available from the Plugins page.
+      // The slot does not pass `form`; the page keeps using its own loopback API.
+      // Reuse SettingsPage directly and hide its hero beneath the package hero.
       ctx.effect(
         () =>
-          ctx.slots.inject('plugins.row.config', () =>
+          ctx.slots.inject('plugins.bundle.config', () =>
             ctx.slots.register(
               {
-                name: 'plugins.row.config',
-                id: ROW_ID,
-                key: `${PACKAGE_NAME}#${ROW_ID}`,
-                order: 40,
+                name: 'plugins.bundle.config',
+                key: PACKAGE_NAME,
                 locale: NS,
-                label: () => t('title'),
               },
-              props => h(RowConfigPage, { ...props, t }),
+              props => h(SettingsPage, { ...props, t, showHeader: false }),
             ),
           ),
-        'push-privacy-guard: row configure page',
+        'push-privacy-guard: bundle settings page',
       )
       // The DSH Settings dialog entry is opt-in through `showInSettings`.
       const registerSettingsEntry = () => {
