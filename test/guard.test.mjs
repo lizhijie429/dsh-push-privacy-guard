@@ -764,16 +764,17 @@ test('persistentShellCommits=allow keeps the previous best-effort scanning', asy
   assert.equal(nextCalled, 1)
 })
 
-test('a first push without an approval channel is not remembered as initialised', async () => {
+test('a first push without an approval channel fails closed and is not remembered as initialised', async () => {
   const config = makeConfig()
   const { ctx, requests } = makeCtx({ outcomes: ['unavailable'] })
   const { guard } = makeGuard({ ctx, config, runner: pushRunner() })
   const exec = execFor('git push origin main')
   const first = await guard.handler(exec, async () => ({ kind: 'allow' }))
-  assert.equal(first.kind, 'allow')
+  assert.equal(first.kind, 'deny')
+  assert.match(first.reason, /first push requires a full-repository scan decision/)
   assert.equal(isInitialized(loadRepoState(config.repoStateFile), 'D:/repo'), false)
   const second = await guard.handler(exec, async () => ({ kind: 'allow' }))
-  assert.equal(second.kind, 'allow')
+  assert.equal(second.kind, 'deny')
   assert.equal(requests.length, 2)
 })
 
@@ -839,7 +840,7 @@ test('approval: ask remembers a rejected full-scan answer as diff-only', async (
   assert.equal(recordedMode(config.repoStateFile, 'D:/repo'), 'diff')
 })
 
-test('gh repo sync outside a repository is allowed (it needs no local checkout)', async () => {
+test('gh repo sync outside a repository fails closed', async () => {
   const config = makeConfig()
   const { ctx } = makeCtx()
   const notRepo = fakeGit([
@@ -851,9 +852,10 @@ test('gh repo sync outside a repository is allowed (it needs no local checkout)'
     nextCalled += 1
     return { kind: 'allow' }
   })
-  assert.equal(decision.kind, 'allow')
-  assert.equal(nextCalled, 1)
-  assert.ok(logLines.some(line => line.includes('reason=no-local-repo')))
+  assert.equal(decision.kind, 'deny')
+  assert.equal(nextCalled, 0)
+  assert.match(decision.reason, /no local checkout/)
+  assert.ok(logLines.some(line => line.includes('reason=sync-unverified')))
 })
 
 test('approvalScope=project writes the repository whitelist and reuses it', async () => {
@@ -1117,4 +1119,213 @@ test('rc.5: persistent Git environment assignments stay unresolved across calls'
   assert.equal(decision.kind, 'deny')
   assert.match(decision.reason, /environment|persistent/i)
   assert.equal(seen.length, 0, 'an explicit -C cannot override a poisoned Git environment')
+})
+
+test('configured git aliases are resolved before deciding whether to scan', async () => {
+  const config = makeConfig({ fullScanOnFirstPush: 'never' })
+  const { ctx, requests } = makeCtx({ outcomes: ['rejected'] })
+  const base = pushRunner({ diff: patchFor('leak.ts', 1, [`const key = "${SECRET}"`]) })
+  const runner = async (args, options) => {
+    if (args[0] === 'config' && args[1] === '--get' && args[2] === 'alias.p') return ok('push\n')
+    return base(args, options)
+  }
+  const { guard } = makeGuard({ ctx, config, runner })
+  const decision = await guard.handler(execFor('git p origin main'), allowNext)
+  assert.equal(decision.kind, 'deny')
+  assert.equal(requests.length, 1)
+})
+
+test('configured shell-alias chains and inline shell aliases deny fail-closed', async () => {
+  const config = makeConfig()
+  const { ctx, requests } = makeCtx({ outcomes: ['rejected'] })
+  const calls = []
+  const runner = async (args, options) => {
+    calls.push(args)
+    if (args[0] === 'config' && args[1] === '--get' && args[2] === 'alias.up') return ok('!git p\n')
+    if (args[0] === 'config' && args[1] === '--get' && args[2] === 'alias.p') return ok('push\n')
+    return { ok: false, code: 1, stdout: '', stderr: 'unmocked' }
+  }
+  const { guard } = makeGuard({ ctx, config, runner })
+  for (const command of ['git up origin main', "git -c alias.x='!echo ok' x"]) {
+    const decision = await guard.handler(execFor(command), allowNext)
+    assert.equal(decision.kind, 'deny', command)
+    assert.match(decision.reason, /shell \(!\) alias/, command)
+  }
+  assert.equal(requests.length, 0)
+  assert.equal(calls.some(args => args[0] === 'diff'), false)
+})
+
+test('a configured alias whose lookup fails is denied instead of treated as a no-op', async () => {
+  const config = makeConfig()
+  const { ctx, requests } = makeCtx()
+  const runner = async args => {
+    if (args[0] === 'config') return { ok: false, code: 128, stdout: '', stderr: 'fatal: bad config' }
+    return { ok: false, code: 1, stdout: '', stderr: 'unmocked' }
+  }
+  const { guard } = makeGuard({ ctx, config, runner })
+  const decision = await guard.handler(execFor('git mystery origin main'), allowNext)
+  assert.equal(decision.kind, 'deny')
+  assert.match(decision.reason, /configured Git alias could not be resolved safely/)
+  assert.equal(requests.length, 0)
+})
+
+test('approval: never first-push notice reaches the model through post-execute', async () => {
+  const config = makeConfig()
+  const { ctx } = makeCtx({ policy: 'never', outcomes: ['rejected'] })
+  const { guard } = makeGuard({ ctx, config, runner: pushRunner({ diff: '' }) })
+  const exec = execFor('git push origin main')
+  const decision = await guard.handler(exec, allowNext)
+  assert.equal(decision.kind, 'allow')
+  const post = await guard.postHandler(exec, okResult(''), acceptNext)
+  assert.equal(post.kind, 'accept')
+  assert.equal(post.additionalContexts.length, 1)
+  assert.equal(post.additionalContexts[0].role, 'user')
+  assert.equal(post.additionalContexts[0].source.kind, 'push-privacy-guard')
+  assert.match(post.additionalContexts[0].content[0].text, /full-repository scan was skipped/)
+  assert.match(post.additionalContexts[0].content[0].text, /approval policy is "never"/)
+})
+
+test('an unanswered first-push question fails closed on cancellation', async () => {
+  const config = makeConfig()
+  const { ctx, requests } = makeCtx({ override: 'ask', outcomes: ['cancelled'] })
+  const { guard } = makeGuard({ ctx, config, runner: pushRunner({ diff: '' }) })
+  const decision = await guard.handler(execFor('git push origin main'), allowNext)
+  assert.equal(decision.kind, 'deny')
+  assert.match(decision.reason, /first push requires a full-repository scan decision/)
+  assert.match(decision.reason, /cancelled/)
+  assert.equal(requests.length, 1)
+  assert.equal(isInitialized(loadRepoState(config.repoStateFile), 'D:/repo'), false)
+})
+
+test('disabling the guard invalidates tracked persistent-shell cwd until re-established', async () => {
+  const config = makeConfig()
+  const { ctx } = makeCtx()
+  const { guard, logLines } = makeGuard({ ctx, config, runner: commitRunner() })
+  const first = persistentExec('pwsh', 'cd sub')
+  assert.equal((await runShellCall(guard, first)).kind, 'allow')
+
+  config.enabled = false
+  const hidden = persistentExec('pwsh', 'cd other')
+  hidden.agent = first.agent
+  assert.equal((await runShellCall(guard, hidden)).kind, 'allow')
+
+  config.enabled = true
+  const next = persistentExec('pwsh', 'git push origin main')
+  next.agent = first.agent
+  const decision = await guard.handler(next, allowNext)
+  assert.equal(decision.kind, 'deny')
+  assert.match(decision.reason, /persistent session/)
+  assert.ok(logLines.some(line => line.includes('reason=guard-disabled')))
+})
+
+test('disabling during an in-flight persistent command invalidates its cwd on post-execute', async () => {
+  const config = makeConfig()
+  const { ctx } = makeCtx()
+  const { guard, logLines } = makeGuard({ ctx, config, runner: commitRunner() })
+  const first = persistentExec('pwsh', 'cd sub')
+  assert.equal((await guard.handler(first, allowNext)).kind, 'allow')
+
+  config.enabled = false
+  const post = await guard.postHandler(first, okResult(''), acceptNext)
+  assert.equal(post.kind, 'accept')
+
+  config.enabled = true
+  const next = persistentExec('pwsh', 'git push origin main')
+  next.agent = first.agent
+  const decision = await guard.handler(next, allowNext)
+  assert.equal(decision.kind, 'deny')
+  assert.match(decision.reason, /persistent session/)
+  assert.ok(logLines.some(line => line.includes('reason=guard-disabled-post')))
+})
+
+test('a command-detection exception fails closed for Git-related shell calls', async () => {
+  const config = makeConfig()
+  const { ctx } = makeCtx()
+  const { guard } = makeGuard({ ctx, config, runner: pushRunner() })
+  let reads = 0
+  const args = new Proxy({ command: 'git push origin main' }, {
+    get(target, property, receiver) {
+      if (property === 'command') {
+        reads += 1
+        if (reads === 1) throw new Error('synthetic detection failure')
+      }
+      return Reflect.get(target, property, receiver)
+    },
+  })
+  const exec = { ...execFor('git push origin main'), arguments: args }
+  const decision = await guard.handler(exec, allowNext)
+  assert.equal(decision.kind, 'deny')
+  assert.match(decision.reason, /command detection failed/)
+})
+
+test('an already-aborted call returns cancel without invoking downstream policy', async () => {
+  const config = makeConfig()
+  const { ctx } = makeCtx()
+  const { guard } = makeGuard({ ctx, config, runner: pushRunner() })
+  const controller = new AbortController()
+  controller.abort()
+  let downstream = 0
+  const decision = await guard.handler(
+    { ...execFor('git push origin main'), signal: controller.signal },
+    async () => {
+      downstream += 1
+      return { kind: 'allow' }
+    },
+  )
+  assert.equal(decision.kind, 'cancel')
+  assert.equal(downstream, 0)
+})
+
+test('gh repo sync inside a repository always asks because remote state is unverified', async () => {
+  const config = makeConfig()
+  const { ctx, requests } = makeCtx({ outcomes: ['allowed-once'] })
+  const { guard } = makeGuard({ ctx, config, runner: pushRunner({ diff: '' }) })
+  const decision = await guard.handler(execFor('gh repo sync'), allowNext)
+  assert.equal(decision.kind, 'allow')
+  assert.equal(requests.length, 1)
+  assert.match(requests[0].reason, /incomplete/)
+})
+
+test('a configured alias that stages files keeps its mutation attached to a later commit', async () => {
+  const config = makeConfig()
+  const { ctx, requests } = makeCtx({ outcomes: ['rejected'] })
+  const runner = fakeGit([
+    { match: args => args[0] === 'config' && args[1] === '--get' && args[2] === 'alias.s', result: ok('add .\n') },
+    { match: contains('rev-parse', '--show-toplevel'), result: ok('D:/repo\n') },
+    { match: args => args[0] === 'rev-parse' && args.includes('--verify'), result: ok(`${HEAD}\n`) },
+    { match: args => args[0] === 'diff', result: ok('') },
+    { match: args => args[0] === 'ls-files', result: ok('new.ts\u0000') },
+  ])
+  const { guard } = makeGuard({
+    ctx,
+    config,
+    runner,
+    readWorkingFile: async () => Buffer.from(`const key = "${SECRET}"\n`),
+  })
+  const decision = await guard.handler(execFor('git s; git commit -m x'), allowNext)
+  assert.equal(decision.kind, 'deny')
+  assert.equal(requests.length, 1)
+})
+
+test('an inline alias cannot hide a staging built-in before a later commit', async () => {
+  const config = makeConfig()
+  const { ctx, requests } = makeCtx({ outcomes: ['rejected'] })
+  const runner = fakeGit([
+    { match: contains('rev-parse', '--show-toplevel'), result: ok('D:/repo\n') },
+    { match: args => args[0] === 'rev-parse' && args.includes('--verify'), result: ok(`${HEAD}\n`) },
+    { match: args => args[0] === 'diff', result: ok('') },
+    { match: args => args[0] === 'ls-files', result: ok('secret.txt\u0000') },
+  ])
+  const { guard } = makeGuard({
+    ctx,
+    config,
+    runner,
+    readWorkingFile: async () => Buffer.from(`const key = "${SECRET}"\n`),
+  })
+  const decision = await guard.handler(
+    execFor('git -c alias.add=status add secret.txt; git commit -m x'),
+    allowNext,
+  )
+  assert.equal(decision.kind, 'deny')
+  assert.equal(requests.length, 1)
 })

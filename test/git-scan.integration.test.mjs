@@ -6,6 +6,7 @@
  */
 import { after, test } from 'node:test'
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { normalizeConfig } from '../lib/config.mjs'
@@ -62,6 +63,20 @@ async function createRepository(name) {
   await gitOk(run, ['config', 'user.email', 'tester@example-corp.cn'])
   await gitOk(run, ['config', 'user.name', 'Tester'])
   return { repo, run }
+}
+
+function gitInput(cwd, args, input) {
+  const result = spawnSync('git', args, { cwd, input, encoding: 'utf8' })
+  assert.equal(result.status, 0, `git ${args.join(' ')} failed: ${result.stderr}`)
+  return result.stdout.trim()
+}
+
+async function createBareRemote(caseName, dirName = 'origin.git') {
+  const root = path.join(BASE, caseName)
+  fs.mkdirSync(root, { recursive: true })
+  const run = createGitRunner({ cwd: root, timeoutMs: 20000 })
+  await gitOk(run, ['init', '--bare', '-q', dirName])
+  return path.join(root, dirName)
 }
 
 test('real git: staged scan, push plan, push scan, full scan and .gitignore', async () => {
@@ -565,4 +580,328 @@ test('real git: git add :/ scans every untracked file before commit', async () =
   assert.equal(scan.error, undefined)
   assert.ok(scan.findings.some(finding => finding.file === 'untracked-secret.ts' && finding.ruleId === 'openai-key'))
   assert.equal(scan.incomplete, false)
+})
+
+test('real git: a leading deleted refspec does not hide a later pushed branch', async () => {
+  const { repo, run } = await createRepository('mixedrefspec')
+  const config = makeConfig('mixedrefspec')
+  const rules = compileRules(config)
+  fs.writeFileSync(path.join(repo, 'clean.txt'), 'base\n', 'utf8')
+  await gitOk(run, ['add', '.'])
+  await gitOk(run, ['commit', '-q', '-m', 'base'])
+  const remote = await createBareRemote('mixedrefspec')
+  await gitOk(run, ['remote', 'add', 'origin', remote])
+  await gitOk(run, ['push', '-q', 'origin', 'main'])
+  await gitOk(run, ['branch', 'old', 'main'])
+  await gitOk(run, ['push', '-q', 'origin', 'old'])
+
+  fs.writeFileSync(path.join(repo, 'leak.ts'), `const key = "${SECRET}"\n`, 'utf8')
+  await gitOk(run, ['add', '.'])
+  await gitOk(run, ['commit', '-q', '-m', 'leak'])
+
+  const plan = await planPush(run, {
+    op: { kind: 'push', flags: {}, positional: ['origin', ':old', 'main'] },
+    config,
+  })
+  assert.equal(plan.error, undefined)
+  assert.equal(plan.empty, false)
+  const scan = await scanPush(run, { plan, rules, config })
+  assert.equal(scan.error, undefined)
+  assert.ok(scan.findings.some(finding => finding.file === 'leak.ts' && finding.ruleId === 'openai-key'))
+})
+
+test('real git: direct URL/path push targets scan history already on another remote', async () => {
+  const { repo, run } = await createRepository('directtarget')
+  const config = makeConfig('directtarget')
+  const rules = compileRules(config)
+  fs.writeFileSync(path.join(repo, 'leak.ts'), `const key = "${SECRET}"\n`, 'utf8')
+  await gitOk(run, ['add', '.'])
+  await gitOk(run, ['commit', '-q', '-m', 'leak'])
+  const origin = await createBareRemote('directtarget', 'origin.git')
+  const target = await createBareRemote('directtarget', 'target.git')
+  await gitOk(run, ['remote', 'add', 'origin', origin])
+  await gitOk(run, ['push', '-q', 'origin', 'main'])
+
+  const plan = await planPush(run, {
+    op: { kind: 'push', flags: {}, positional: [target, 'main'] },
+    config,
+  })
+  assert.equal(plan.error, undefined)
+  assert.equal(plan.empty, false)
+  assert.equal(plan.targetRemote, null)
+  const scan = await scanPush(run, { plan, rules, config })
+  assert.equal(scan.error, undefined)
+  assert.ok(scan.findings.some(finding => finding.file === 'leak.ts' && finding.ruleId === 'openai-key'))
+})
+
+test('real git: pushRemote/remote.pushDefault selects a non-upstream target', async () => {
+  const { repo, run } = await createRepository('pushremote')
+  const config = makeConfig('pushremote')
+  const rules = compileRules(config)
+  fs.writeFileSync(path.join(repo, 'base.txt'), 'base\n', 'utf8')
+  await gitOk(run, ['add', '.'])
+  await gitOk(run, ['commit', '-q', '-m', 'base'])
+  const origin = await createBareRemote('pushremote', 'origin.git')
+  const backup = await createBareRemote('pushremote', 'backup.git')
+  await gitOk(run, ['remote', 'add', 'origin', origin])
+  await gitOk(run, ['remote', 'add', 'backup', backup])
+  await gitOk(run, ['push', '-q', '-u', 'origin', 'main'])
+  fs.writeFileSync(path.join(repo, 'leak.ts'), `const key = "${SECRET}"\n`, 'utf8')
+  await gitOk(run, ['add', '.'])
+  await gitOk(run, ['commit', '-q', '-m', 'leak'])
+
+  await gitOk(run, ['config', 'remote.pushDefault', 'backup'])
+  let plan = await planPush(run, { op: { kind: 'push', flags: {}, positional: [] }, config })
+  assert.equal(plan.targetRemote, 'backup')
+  assert.equal(plan.empty, false)
+  assert.ok(plan.commits.length > 0)
+
+  await gitOk(run, ['config', '--unset', 'remote.pushDefault'])
+  await gitOk(run, ['config', 'branch.main.pushRemote', 'backup'])
+  plan = await planPush(run, { op: { kind: 'push', flags: {}, positional: [] }, config })
+  assert.equal(plan.targetRemote, 'backup')
+  const scan = await scanPush(run, { plan, rules, config })
+  assert.ok(scan.findings.some(finding => finding.file === 'leak.ts' && finding.ruleId === 'openai-key'))
+})
+
+test('real git: push.default=matching scans every matching branch', async () => {
+  const { repo, run } = await createRepository('pushedmatching')
+  const config = makeConfig('pushedmatching')
+  const rules = compileRules(config)
+  fs.writeFileSync(path.join(repo, 'base.txt'), 'base\n', 'utf8')
+  await gitOk(run, ['add', '.'])
+  await gitOk(run, ['commit', '-q', '-m', 'base'])
+  const origin = await createBareRemote('pushedmatching')
+  await gitOk(run, ['remote', 'add', 'origin', origin])
+  await gitOk(run, ['push', '-q', '-u', 'origin', 'main'])
+  await gitOk(run, ['checkout', '-q', '-b', 'other'])
+  fs.writeFileSync(path.join(repo, 'leak.ts'), `const key = "${SECRET}"\n`, 'utf8')
+  await gitOk(run, ['add', '.'])
+  await gitOk(run, ['commit', '-q', '-m', 'other leak'])
+  await gitOk(run, ['config', 'push.default', 'matching'])
+  await gitOk(run, ['config', 'branch.other.remote', 'origin'])
+
+  const plan = await planPush(run, { op: { kind: 'push', flags: {}, positional: [] }, config })
+  assert.equal(plan.error, undefined)
+  assert.equal(plan.empty, false)
+  assert.equal(plan.broad, true)
+  assert.ok(plan.branches.some(branch => branch.headRef === 'refs/heads/other'))
+  const scan = await scanPush(run, { plan, rules, config })
+  assert.ok(scan.findings.some(finding => finding.file === 'leak.ts' && finding.ruleId === 'openai-key'))
+})
+
+test('real git: blob/tree tags and mirror-only refs are scanned', async () => {
+  const { repo, run } = await createRepository('objectrefs')
+  const config = makeConfig('objectrefs')
+  const rules = compileRules(config)
+  fs.writeFileSync(path.join(repo, 'base.txt'), 'base\n', 'utf8')
+  await gitOk(run, ['add', '.'])
+  await gitOk(run, ['commit', '-q', '-m', 'base'])
+  const origin = await createBareRemote('objectrefs')
+  const target = await createBareRemote('objectrefs', 'target.git')
+  await gitOk(run, ['remote', 'add', 'origin', origin])
+
+  fs.writeFileSync(path.join(repo, 'not-in-a-commit.txt'), `const key = "${SECRET}"\n`, 'utf8')
+  const blob = (await gitOk(run, ['hash-object', '-w', 'not-in-a-commit.txt'])).stdout.trim()
+  await gitOk(run, ['tag', 'blobtag', blob])
+  await gitOk(run, ['tag', '-a', '-m', 'blob release', 'blobtag2', blob])
+  const tree = gitInput(repo, ['mktree'], `100644 blob ${blob}\tsecret.txt\n`)
+  await gitOk(run, ['tag', 'treetag', tree])
+
+  const tagPlan = await planPush(run, {
+    op: { kind: 'push', flags: { tags: true }, positional: ['origin'] },
+    config,
+  })
+  assert.equal(tagPlan.error, undefined)
+  assert.ok(tagPlan.tagRefs.includes('blobtag'))
+  assert.ok(tagPlan.extraObjects.some(object => object.type === 'blob'))
+  assert.ok(tagPlan.extraObjects.some(object => object.type === 'tree'))
+  const tagScan = await scanPush(run, { plan: tagPlan, rules, config })
+  assert.ok(tagScan.findings.some(finding => finding.file.includes('blobtag') && finding.ruleId === 'openai-key'))
+  assert.ok(tagScan.findings.some(finding => finding.file.includes('treetag') && finding.ruleId === 'openai-key'))
+
+  await gitOk(run, ['update-ref', 'refs/custom/blob', blob])
+  const mirrorPlan = await planPush(run, {
+    op: { kind: 'push', flags: { mirror: true }, positional: [target] },
+    config,
+  })
+  assert.equal(mirrorPlan.error, undefined)
+  assert.ok(mirrorPlan.extraObjects.some(object => object.type === 'blob'))
+  const mirrorScan = await scanPush(run, { plan: mirrorPlan, rules, config })
+  assert.ok(mirrorScan.findings.some(finding => finding.file.includes('refs/custom/blob') && finding.ruleId === 'openai-key'))
+})
+
+test('real git: push --repo selects the target and treats the positional as a refspec', async () => {
+  const { repo, run } = await createRepository('repooption')
+  const config = makeConfig('repooption')
+  const rules = compileRules(config)
+  fs.writeFileSync(path.join(repo, 'base.txt'), 'base\n', 'utf8')
+  await gitOk(run, ['add', '.'])
+  await gitOk(run, ['commit', '-q', '-m', 'base'])
+  const origin = await createBareRemote('repooption')
+  await gitOk(run, ['remote', 'add', 'origin', origin])
+  await gitOk(run, ['push', '-q', '-u', 'origin', 'main'])
+
+  await gitOk(run, ['checkout', '-q', '-b', 'feature'])
+  fs.writeFileSync(path.join(repo, 'leak.ts'), `const key = "${SECRET}"\n`, 'utf8')
+  await gitOk(run, ['add', '.'])
+  await gitOk(run, ['commit', '-q', '-m', 'feature leak'])
+
+  const [op] = detectOperations({
+    tool: 'pwsh',
+    args: { command: 'git push --repo=origin feature' },
+    sessionCwd: repo,
+  })
+  assert.equal(op.repoOption, 'origin')
+  const plan = await planPush(run, { op, config })
+  assert.equal(plan.error, undefined)
+  assert.equal(plan.empty, false)
+  assert.equal(plan.headRef, 'feature')
+  const scan = await scanPush(run, { plan, rules, config })
+  assert.ok(scan.findings.some(finding => finding.file === 'leak.ts' && finding.ruleId === 'openai-key'))
+})
+
+test('real git: pushurl and pushInsteadOf are not mistaken for already-uploaded refs', async () => {
+  const { repo, run } = await createRepository('pushurl')
+  const config = makeConfig('pushurl')
+  const rules = compileRules(config)
+  fs.writeFileSync(path.join(repo, 'base.txt'), 'base\n', 'utf8')
+  await gitOk(run, ['add', '.'])
+  await gitOk(run, ['commit', '-q', '-m', 'base'])
+  fs.writeFileSync(path.join(repo, 'leak.ts'), `const key = "${SECRET}"\n`, 'utf8')
+  await gitOk(run, ['add', '.'])
+  await gitOk(run, ['commit', '-q', '-m', 'secret commit'])
+  const origin = await createBareRemote('pushurl')
+  await gitOk(run, ['remote', 'add', 'origin', origin])
+  await gitOk(run, ['push', '-q', '-u', 'origin', 'main'])
+  const pushTarget = await createBareRemote('pushurl', 'push.git')
+  const [op] = detectOperations({
+    tool: 'pwsh',
+    args: { command: 'git push origin main' },
+    sessionCwd: repo,
+  })
+
+  await gitOk(run, ['config', 'remote.origin.pushurl', pushTarget])
+  let plan = await planPush(run, { op, config })
+  assert.equal(plan.error, undefined)
+  assert.equal(plan.empty, false)
+  let scan = await scanPush(run, { plan, rules, config })
+  assert.ok(scan.findings.some(finding => finding.file === 'leak.ts' && finding.ruleId === 'openai-key'))
+
+  await gitOk(run, ['config', '--unset', 'remote.origin.pushurl'])
+  await gitOk(run, ['config', `url.${pushTarget.replace(/\\/g, '/')}.pushInsteadOf`, origin])
+  plan = await planPush(run, { op, config })
+  assert.equal(plan.error, undefined)
+  assert.equal(plan.empty, false)
+  scan = await scanPush(run, { plan, rules, config })
+  assert.ok(scan.findings.some(finding => finding.file === 'leak.ts' && finding.ruleId === 'openai-key'))
+})
+
+test('real git: explicit wildcard tag refspecs are expanded instead of failing', async () => {
+  const { repo, run } = await createRepository('wildcardtags')
+  const config = makeConfig('wildcardtags')
+  const rules = compileRules(config)
+  fs.writeFileSync(path.join(repo, 'base.txt'), 'base\n', 'utf8')
+  await gitOk(run, ['add', '.'])
+  await gitOk(run, ['commit', '-q', '-m', 'base'])
+  await gitOk(run, ['tag', '-a', '-m', `release ${SECRET}`, 'v1'])
+  await gitOk(run, ['tag', 'v2'])
+  const origin = await createBareRemote('wildcardtags')
+  await gitOk(run, ['remote', 'add', 'origin', origin])
+
+  const [op] = detectOperations({
+    tool: 'pwsh',
+    args: { command: 'git push origin refs/tags/v*:refs/tags/v*' },
+    sessionCwd: repo,
+  })
+  const plan = await planPush(run, { op, config })
+  assert.equal(plan.error, undefined)
+  assert.equal(plan.empty, false)
+  assert.ok(plan.tagRefs.includes('v1'))
+  assert.ok(plan.tagRefs.includes('v2'))
+  const scan = await scanPush(run, { plan, rules, config })
+  assert.ok(scan.findings.some(finding => finding.file.includes('v1') && finding.ruleId === 'openai-key'))
+})
+
+test('real git: custom refs to annotated tags are scanned by mirror and explicit refspecs', async () => {
+  const { repo, run } = await createRepository('mirrorannotated')
+  const config = makeConfig('mirrorannotated')
+  const rules = compileRules(config)
+  fs.writeFileSync(path.join(repo, 'base.txt'), 'base\n', 'utf8')
+  await gitOk(run, ['add', '.'])
+  await gitOk(run, ['commit', '-q', '-m', 'base'])
+  const origin = await createBareRemote('mirrorannotated')
+  await gitOk(run, ['remote', 'add', 'origin', origin])
+
+  await gitOk(run, ['checkout', '-q', '--orphan', 'hidden'])
+  await gitOk(run, ['rm', '-q', '-rf', '.'])
+  fs.writeFileSync(path.join(repo, 'hidden.ts'), `const key = "${SECRET}"\n`, 'utf8')
+  await gitOk(run, ['add', '.'])
+  await gitOk(run, ['commit', '-q', '-m', 'hidden leak'])
+  await gitOk(run, ['tag', '-a', '-m', `hidden release ${SECRET}`, 'hidden-tag'])
+  const tagSha = (await gitOk(run, ['rev-parse', 'hidden-tag'])).stdout.trim()
+  await gitOk(run, ['update-ref', 'refs/custom/hidden-tag', tagSha])
+  await gitOk(run, ['tag', '-d', 'hidden-tag'])
+  await gitOk(run, ['checkout', '-q', 'main'])
+  await gitOk(run, ['branch', '-D', 'hidden'])
+
+  const mirrorPlan = await planPush(run, {
+    op: { kind: 'push', flags: { mirror: true }, positional: ['origin'] },
+    config,
+  })
+  assert.equal(mirrorPlan.error, undefined)
+  assert.equal(mirrorPlan.empty, false)
+  assert.ok(mirrorPlan.tagRefs.includes('refs/custom/hidden-tag'))
+  const mirrorScan = await scanPush(run, { plan: mirrorPlan, rules, config })
+  assert.ok(mirrorScan.findings.some(finding => finding.file === 'hidden.ts' && finding.ruleId === 'openai-key'))
+  assert.ok(
+    mirrorScan.findings.some(
+      finding => finding.file.includes('refs/custom/hidden-tag') && finding.ruleId === 'openai-key',
+    ),
+  )
+
+  const [explicitOp] = detectOperations({
+    tool: 'pwsh',
+    args: { command: 'git push origin refs/custom/hidden-tag:refs/custom/hidden-tag' },
+    sessionCwd: repo,
+  })
+  const explicitPlan = await planPush(run, { op: explicitOp, config })
+  assert.equal(explicitPlan.error, undefined)
+  assert.ok(explicitPlan.tagRefs.includes('refs/custom/hidden-tag'))
+  const explicitScan = await scanPush(run, { plan: explicitPlan, rules, config })
+  assert.ok(explicitScan.findings.some(finding => finding.file === 'hidden.ts' && finding.ruleId === 'openai-key'))
+  assert.ok(
+    explicitScan.findings.some(
+      finding => finding.file.includes('refs/custom/hidden-tag') && finding.ruleId === 'openai-key',
+    ),
+  )
+})
+
+test('real git: an inline alias cannot replace the built-in add command', async () => {
+  const { repo, run } = await createRepository('inlinealiasadd')
+  const config = makeConfig('inlinealiasadd')
+  const rules = compileRules(config)
+  fs.writeFileSync(path.join(repo, 'base.txt'), 'base\n', 'utf8')
+  await gitOk(run, ['add', '.'])
+  await gitOk(run, ['commit', '-q', '-m', 'base'])
+  fs.writeFileSync(path.join(repo, 'secret.txt'), `const key = "${SECRET}"\n`, 'utf8')
+
+  await gitOk(run, ['-c', 'alias.add=status', 'add', 'secret.txt'])
+  const staged = (await gitOk(run, ['diff', '--cached', '--name-only'])).stdout
+  assert.match(staged, /secret\.txt/)
+
+  const [op] = detectOperations({
+    tool: 'pwsh',
+    args: { command: 'git -c alias.add=status add secret.txt; git commit -m x' },
+    sessionCwd: repo,
+  })
+  assert.equal(op.mutation?.indexMutated, true)
+  assert.equal(op.mutation?.mayAddUntracked, true)
+  const scan = await scanCommit(run, {
+    op,
+    rules,
+    config,
+    readWorkingFile: async file => fs.readFileSync(file),
+  })
+  assert.ok(scan.findings.some(finding => finding.file === 'secret.txt' && finding.ruleId === 'openai-key'))
 })

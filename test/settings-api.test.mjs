@@ -45,13 +45,15 @@ function makeConfig() {
   )
 }
 
-function makeCtx(edits = [], { authenticated = true, inherited = {} } = {}) {
-  return {
+function makeCtx(edits = [], { authenticated = true, inherited = {}, current = {} } = {}) {
+  const ctx = {
     get(name) {
       if (name === 'configEditor') {
         return {
           edit: async (entry, change) => {
-            edits.push({ entry, next: change({}, { ...inherited }) })
+            const next = change(ctx.current, ctx.inherited)
+            ctx.current = next
+            edits.push({ entry, next })
           },
         }
       }
@@ -64,7 +66,10 @@ function makeCtx(edits = [], { authenticated = true, inherited = {} } = {}) {
       return undefined
     },
     fiber: { entry: { id: 'push-privacy-guard' } },
+    current,
+    inherited: { ...inherited },
   }
+  return ctx
 }
 
 function invoke(handler, { method = 'GET', url = '/privacy-guard/api', headers = CLIENT, body = undefined } = {}, peer = undefined) {
@@ -132,11 +137,13 @@ test('the settings API returns masked status, config fields and pending items on
 test('the settings API saves declared live fields, including advanced lists and JSON', async () => {
   const config = makeConfig()
   const edits = []
-  const handler = createApiHandler({ ctx: makeCtx(edits), config, rules: [] })
+  const ctx = makeCtx(edits, { inherited: { ...config } })
+  const handler = createApiHandler({ ctx, config, rules: [] })
   const saved = await invoke(handler, {
     method: 'POST',
     body: {
       action: 'save-config',
+      base: { ...config },
       values: {
         enabled: false,
         approvalScope: 'project',
@@ -202,7 +209,8 @@ test('advanced config validation rejects malformed JSON, non-arrays and bad numb
 test('the settings API refuses a save built on a stale revision', async () => {
   const config = makeConfig()
   const edits = []
-  const handler = createApiHandler({ ctx: makeCtx(edits), config, rules: [] })
+  const ctx = makeCtx(edits, { inherited: { ...config } })
+  const handler = createApiHandler({ ctx, config, rules: [] })
 
   // The page reads a revision, then saves based on exactly that revision.
   const status = await invoke(handler)
@@ -217,9 +225,11 @@ test('the settings API refuses a save built on a stale revision', async () => {
 
   // Another writer changed the profile between the read and the save.
   config.approvalScope = 'project'
+  ctx.current.approvalScope = 'project'
+  const refreshedBase = { ...base, enabled: false }
   const stale = await invoke(handler, {
     method: 'POST',
-    body: { action: 'save-config', values: { enabled: true }, base },
+    body: { action: 'save-config', values: { enabled: true }, base: refreshedBase },
   })
   assert.equal(stale.status, 409)
   assert.equal(stale.json.ok, false)

@@ -1,6 +1,6 @@
 {
   "name": "dsh-push-privacy-guard",
-  "version": "0.6.12",
+  "version": "0.7.0",
   "description": "DSH Host plugin: privacy-check git commit / push (and gh repo sync) before upload; asks the user through the DSH approval UI and keeps approved items in a manageable whitelist.",
   "type": "module",
   "main": "index.mjs",
@@ -25,7 +25,7 @@
     "LICENSE"
   ],
   "engines": {
-    "dsh": "^0.3.0-rc.5",
+    "dsh": "^0.3.0-rc.5 || ^0.4.0-rc.1",
     "node": ">=24.9"
   },
   "publishConfig": {
@@ -33,6 +33,7 @@
   },
   "scripts": {
     "test": "node --test --test-concurrency=1 \"test/*.test.mjs\"",
+    "verify": "npm test && npm pack --dry-run --json",
     "prepublishOnly": "npm test",
     "market:index": "node scripts/update-market-index.mjs"
   },

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import path from 'node:path'
 import { compileRules } from '../lib/rules.mjs'
 import { normalizeConfig } from '../lib/config.mjs'
+import { UNRESOLVED_SHELL } from '../lib/detect.mjs'
 import {
   dedupeFindings,
   detectRepo,
@@ -578,7 +579,7 @@ test('commit messages from stdin, shell expansion or unreadable files are incomp
   assert.ok(fromStdin.notes.includes('message-from-stdin'))
 
   const dynamic = await scanCommit(fakeGit([{ match: args => args[0] === 'rev-parse', result: ok(`${SHA_A}\n`) }, { match: args => args[0] === 'diff', result: ok('') }]), {
-    op: { ...base, messages: ['fix $(cat secret.txt)'] },
+    op: { ...base, messages: [`fix ${UNRESOLVED_SHELL}`] },
     rules,
     config,
   })
